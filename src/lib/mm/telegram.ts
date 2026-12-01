@@ -1,0 +1,87 @@
+type TgUser = { id?: number | string };
+
+type TgWebApp = {
+  ready: () => void;
+  expand: () => void;
+  openLink?: (url: string) => void;
+  setHeaderColor?: (color: string) => void;
+  setBackgroundColor?: (color: string) => void;
+  initDataUnsafe?: { user?: TgUser };
+  HapticFeedback?: {
+    impactOccurred: (style: "light" | "medium" | "heavy") => void;
+  };
+};
+
+declare global {
+  interface Window {
+    Telegram?: { WebApp?: TgWebApp };
+  }
+}
+
+function digitsOf(id: number | string | undefined): string {
+  if (typeof id === "number" && Number.isFinite(id)) return String(Math.trunc(id));
+  if (typeof id === "string" && /^\d{5,16}$/.test(id)) return id;
+  return "";
+}
+
+export function telegramUserId(): string {
+  if (typeof window === "undefined") return "";
+  const direct = digitsOf(window.Telegram?.WebApp?.initDataUnsafe?.user?.id);
+  if (direct) return direct;
+  const hash = window.location.hash.replace(/^#/, "");
+  if (!hash) return "";
+  try {
+    const data = new URLSearchParams(hash).get("tgWebAppData");
+    if (!data) return "";
+    const user = new URLSearchParams(data).get("user");
+    if (!user) return "";
+    const parsed = JSON.parse(user) as TgUser;
+    return digitsOf(parsed.id);
+  } catch {
+    return "";
+  }
+}
+
+function bootTelegram() {
+  const tg = window.Telegram?.WebApp;
+  if (!tg) return;
+  tg.ready();
+  tg.expand();
+  try {
+    tg.setHeaderColor?.("#1e3a32");
+    tg.setBackgroundColor?.("#f3eee4");
+  } catch {
+    /* older clients reject theme colors */
+  }
+}
+
+export function initTelegram() {
+  if (typeof window === "undefined") return;
+  if (window.Telegram?.WebApp) {
+    bootTelegram();
+    return;
+  }
+  const inside =
+    /Telegram/i.test(navigator.userAgent) ||
+    window.location.hash.includes("tgWebApp") ||
+    window.location.search.includes("tgWebApp");
+  if (!inside) return;
+  const script = document.createElement("script");
+  script.src = "https://telegram.org/js/telegram-web-app.js";
+  script.async = true;
+  script.onload = bootTelegram;
+  document.head.appendChild(script);
+}
+
+export function openExternal(url: string) {
+  const tg = window.Telegram?.WebApp;
+  if (tg?.openLink) {
+    tg.openLink(url);
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
+export function tap(style: "light" | "medium" = "light") {
+  window.Telegram?.WebApp?.HapticFeedback?.impactOccurred(style);
+}
