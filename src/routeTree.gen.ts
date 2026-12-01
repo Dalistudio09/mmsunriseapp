@@ -18,6 +18,7 @@ import { Route as AppLeadRouteImport } from './routes/_app/lead'
 import { Route as AppMeetingsRouteImport } from './routes/_app/meetings'
 import { Route as AppOwnerRouteImport } from './routes/_app/owner'
 import { Route as AppTasksRouteImport } from './routes/_app/tasks'
+import { Route as ApiTelegramRouteImport } from './routes/api/telegram'
 import { Route as AppJoinCodeRouteImport } from './routes/_app/join/$code'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
@@ -65,6 +66,11 @@ const AppTasksRoute = AppTasksRouteImport.update({
   path: '/tasks',
   getParentRoute: () => AppRoute,
 } as any)
+const ApiTelegramRoute = ApiTelegramRouteImport.update({
+  id: '/api/telegram',
+  path: '/api/telegram',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppJoinCodeRoute = AppJoinCodeRouteImport.update({
   id: '/join/$code',
   path: '/join/$code',
@@ -85,6 +91,7 @@ export interface FileRoutesByFullPath {
   '/meetings': typeof AppMeetingsRoute
   '/owner': typeof AppOwnerRoute
   '/tasks': typeof AppTasksRoute
+  '/api/telegram': typeof ApiTelegramRoute
   '/join/$code': typeof AppJoinCodeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
@@ -96,6 +103,7 @@ export interface FileRoutesByTo {
   '/meetings': typeof AppMeetingsRoute
   '/owner': typeof AppOwnerRoute
   '/tasks': typeof AppTasksRoute
+  '/api/telegram': typeof ApiTelegramRoute
   '/': typeof AppIndexRoute
   '/join/$code': typeof AppJoinCodeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -110,6 +118,7 @@ export interface FileRoutesById {
   '/_app/meetings': typeof AppMeetingsRoute
   '/_app/owner': typeof AppOwnerRoute
   '/_app/tasks': typeof AppTasksRoute
+  '/api/telegram': typeof ApiTelegramRoute
   '/_app/': typeof AppIndexRoute
   '/_app/join/$code': typeof AppJoinCodeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -125,6 +134,7 @@ export interface FileRouteTypes {
     | '/meetings'
     | '/owner'
     | '/tasks'
+    | '/api/telegram'
     | '/join/$code'
     | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
@@ -136,6 +146,7 @@ export interface FileRouteTypes {
     | '/meetings'
     | '/owner'
     | '/tasks'
+    | '/api/telegram'
     | '/'
     | '/join/$code'
     | '/api/auth/$'
@@ -149,6 +160,7 @@ export interface FileRouteTypes {
     | '/_app/meetings'
     | '/_app/owner'
     | '/_app/tasks'
+    | '/api/telegram'
     | '/_app/'
     | '/_app/join/$code'
     | '/api/auth/$'
@@ -157,6 +169,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   LoginRoute: typeof LoginRoute
+  ApiTelegramRoute: typeof ApiTelegramRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -225,6 +238,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTasksRouteImport
       parentRoute: typeof AppRoute
     }
+    '/api/telegram': {
+      id: '/api/telegram'
+      path: '/api/telegram'
+      fullPath: '/api/telegram'
+      preLoaderRoute: typeof ApiTelegramRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/join/$code': {
       id: '/_app/join/$code'
       path: '/join/$code'
@@ -269,6 +289,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   LoginRoute: LoginRoute,
+  ApiTelegramRoute: ApiTelegramRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport

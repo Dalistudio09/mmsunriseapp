@@ -154,7 +154,7 @@ export function GroupProvider({ children }: { children: ReactNode }) {
       if (telegramUserId()) {
         window.clearInterval(timer);
         setGen((value) => value + 1);
-      } else if (n > 8) {
+      } else if (n > 20) {
         window.clearInterval(timer);
       }
     }, 300);

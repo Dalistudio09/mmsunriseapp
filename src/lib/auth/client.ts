@@ -25,6 +25,12 @@ export const authClient = createAuthClient({
       if (token) ctx.headers.set("Authorization", `Bearer ${token}`);
       return ctx;
     },
+    onSuccess(ctx) {
+      // Telegram's webview drops cookies. Better Auth echoes the signed session
+      // on this header; keep it and send it back as a bearer token.
+      const token = ctx.response.headers.get("set-auth-token");
+      if (token) setBearerToken(token);
+    },
   },
 });
 
@@ -47,23 +53,29 @@ export { GROK_PROVIDERS };
 // preview after a popup sign-in, so the cookie path is untouched elsewhere.
 const BEARER_KEY = "grok-auth.bearer-token";
 
-/** The stored preview bearer token, or null. */
-export function getBearerToken(): string | null {
-  if (typeof window === "undefined") return null;
+function readStore(store: Storage): string | null {
   try {
-    return window.sessionStorage.getItem(BEARER_KEY);
+    return store.getItem(BEARER_KEY);
   } catch {
     return null;
   }
 }
 
+/** The stored session bearer, or null. Cookie auth still works without it. */
+export function getBearerToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return readStore(window.sessionStorage) || readStore(window.localStorage);
+}
+
 function setBearerToken(token: string | null): void {
   if (typeof window === "undefined") return;
-  try {
-    if (token) window.sessionStorage.setItem(BEARER_KEY, token);
-    else window.sessionStorage.removeItem(BEARER_KEY);
-  } catch {
-    /* storage unavailable — ignore */
+  for (const store of [window.sessionStorage, window.localStorage]) {
+    try {
+      if (token) store.setItem(BEARER_KEY, token);
+      else store.removeItem(BEARER_KEY);
+    } catch {
+      /* storage unavailable — ignore */
+    }
   }
 }
 

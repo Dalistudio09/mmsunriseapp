@@ -51,6 +51,7 @@ function LoginPage() {
           return;
         }
       }
+      await authClient.getSession();
       await navigate({ to: "/" });
     } catch (reason) {
       setError(reason instanceof Error ? humanAuthError(reason.message) : "Не получилось войти");
@@ -65,7 +66,9 @@ function LoginPage() {
       <div>
         <p className="text-xs font-semibold tracking-widest text-gold-deep uppercase">Mastermind</p>
         <h1 className="font-display text-4xl text-pine">sunrise</h1>
-        <p className="mt-2 text-sm text-muted">Закрытый круг. Сначала вход, потом код группы от куратора.</p>
+        <p className="mt-2 text-sm text-muted">
+          Закрытый круг. Админа отдельно нет: откройте бота своим Telegram и создайте вход — роль привяжется сама.
+        </p>
       </div>
       <form className="card space-y-3 p-4" onSubmit={(event) => void submit(event)}>
         <div className="grid grid-cols-2 rounded-full bg-cream p-1">

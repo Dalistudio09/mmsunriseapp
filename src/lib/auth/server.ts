@@ -33,7 +33,7 @@ import { betterAuth } from "better-auth";
 import { bearer, genericOAuth } from "better-auth/plugins";
 import { tanstackStartCookies } from "better-auth/tanstack-start";
 import { getCookie } from "@tanstack/react-start/server";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import { ensureDbReady, getPglite } from "../db";
 import { emailAndPasswordEnabled } from "./email-password";
@@ -64,6 +64,22 @@ function previewAuthSecret(): string {
   return globalAuthRef.__grokAuthPreviewSecret__;
 }
 
+/**
+ * Deployed secret must be the same on every serverless instance. A fresh
+ * random secret per cold start signs the session cookie, then the next
+ * instance rejects it — sign-in looks successful and immediately drops.
+ * Prefer BETTER_AUTH_SECRET; otherwise derive a stable one from DATABASE_URL
+ * (already a server-only secret). Preview without a database keeps the
+ * process-local secret, which dies with PGLite on restart.
+ */
+function authSecret(): string {
+  const explicit = env("BETTER_AUTH_SECRET");
+  if (explicit) return explicit;
+  const database = env("DATABASE_URL");
+  if (database) return createHash("sha256").update(`mm-sunrise-auth:${database}`).digest("hex");
+  return previewAuthSecret();
+}
+
 /** Read an env var, treating empty/whitespace as unset. */
 const env = (key: string): string | undefined => {
   const value = process.env[key]?.trim();
@@ -92,6 +108,64 @@ export const authConfigured =
 // preview allowlist, which makes the OAuth `redirect_uri` the concrete preview URL
 // the broker's preview client accepts.
 const explicitBaseURL = env("BETTER_AUTH_URL");
+
+function asUrl(value: string | undefined): URL | null {
+  if (!value) return null;
+  const raw = value.trim();
+  if (!raw) return null;
+  try {
+    return new URL(raw.includes("://") ? raw : `https://${raw}`);
+  } catch {
+    return null;
+  }
+}
+
+/** Public origins this process was actually given (deploy env), as origins. */
+function platformOrigins(): string[] {
+  const values = [
+    explicitBaseURL,
+    env("VERCEL_PROJECT_PRODUCTION_URL"),
+    env("VERCEL_URL"),
+    env("VERCEL_BRANCH_URL"),
+  ];
+  const origins: string[] = [];
+  for (const value of values) {
+    const url = asUrl(value);
+    if (url && (url.protocol === "https:" || url.protocol === "http:")) origins.push(url.origin);
+  }
+  return origins;
+}
+
+/**
+ * Origin of this request when the browser's Origin host is the host that
+ * actually received it. Covers a Telegram WebApp URL that was never copied
+ * into BETTER_AUTH_URL. Does not trust an Origin that disagrees with Host.
+ */
+function requestOwnOrigin(request?: Request): string | null {
+  if (!request) return null;
+  const originHeader = request.headers.get("origin");
+  if (!originHeader) return null;
+  let originUrl: URL;
+  try {
+    originUrl = new URL(originHeader);
+  } catch {
+    return null;
+  }
+  if (originUrl.protocol !== "https:" && originUrl.protocol !== "http:") return null;
+  const loopback =
+    originUrl.hostname === "localhost" ||
+    originUrl.hostname === "127.0.0.1" ||
+    originUrl.hostname === "[::1]";
+  if (originUrl.protocol === "http:" && !loopback) return null;
+  const claimed = [request.headers.get("x-forwarded-host"), request.headers.get("host")]
+    .flatMap((value) => (value ? value.split(",") : []))
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  const originHost = originUrl.host.toLowerCase();
+  const originName = originUrl.hostname.toLowerCase();
+  if (!claimed.some((host) => host === originHost || host === originName)) return null;
+  return originUrl.origin;
+}
 // Explicit `string[]` (not a readonly tuple) — Better Auth's DynamicBaseURLConfig
 // requires a mutable `allowedHosts: string[]`.
 const previewAllowedHosts: string[] = [...PREVIEW_ALLOWED_HOSTS];
@@ -103,27 +177,44 @@ const LOCAL_DEV_ORIGINS: string[] = [
   "http://127.0.0.1:8080",
   "http://[::1]:8080",
 ];
-const baseURL = explicitBaseURL ?? {
-  // Include loopback hosts so dynamic baseURL resolves for local email/password
-  // (not only the preview wildcard).
-  allowedHosts: [...previewAllowedHosts, "localhost", "127.0.0.1", "[::1]"],
-  // `auto` → trust both http:// and https:// expansions of allowedHosts
-  // (preview is https; local dev is http).
-  protocol: "auto" as const,
-  fallback: "http://localhost:8080",
-};
+const baseURL = explicitBaseURL
+  ? (asUrl(explicitBaseURL)?.origin ?? explicitBaseURL)
+  : {
+      // Include loopback hosts so dynamic baseURL resolves for local email/password
+      // (not only the preview wildcard).
+      allowedHosts: [
+        ...previewAllowedHosts,
+        "localhost",
+        "127.0.0.1",
+        "[::1]",
+        "*.vercel.app",
+        ...platformOrigins().map((origin) => new URL(origin).host),
+      ],
+      // `auto` → trust both http:// and https:// expansions of allowedHosts
+      // (preview is https; local dev is http).
+      protocol: "auto" as const,
+      fallback: "http://localhost:8080",
+    };
 
 // Origins Better Auth accepts on credentialed POSTs (sign-up/sign-in, etc.).
 // Missing entries here surface as FORBIDDEN "Invalid origin".
-const trustedOrigins: string[] = explicitBaseURL
-  ? [explicitBaseURL, ...LOCAL_DEV_ORIGINS]
+const staticTrustedOrigins: string[] = explicitBaseURL
+  ? [...platformOrigins(), ...LOCAL_DEV_ORIGINS]
   : [
       // Host wildcards (matched against Origin's host)
       ...previewAllowedHosts,
       // Full-origin wildcards (matched against Origin)
       ...previewAllowedHosts.flatMap((host) => [`https://${host}`, `http://${host}`]),
+      ...platformOrigins(),
       ...LOCAL_DEV_ORIGINS,
     ];
+
+const trustedOrigins = async (request?: Request) => {
+  const list = [...staticTrustedOrigins];
+  const own = requestOwnOrigin(request);
+  if (own && !list.includes(own)) list.push(own);
+  return list;
+};
 
 const databaseUrl = env("DATABASE_URL");
 
@@ -176,7 +267,7 @@ export const auth = betterAuth({
   baseURL,
   // Deployed apps inject BETTER_AUTH_SECRET. Preview: process-stable secret on
   // globalThis so HMR doesn't invalidate PGLite-backed sessions (see above).
-  secret: env("BETTER_AUTH_SECRET") ?? previewAuthSecret(),
+  secret: authSecret(),
   database,
 
   // CSRF / origin check for credentialed auth POSTs (email sign-up/sign-in, …).

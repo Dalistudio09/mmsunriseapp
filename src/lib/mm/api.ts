@@ -637,7 +637,21 @@ export const getState = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: unknown) => bag(input))
   .handler(async ({ context, data }) =>
-    wrap(() => load(context.userId, str(data.displayName, 80), str(data.telegramId, 16)).then((state) => ok(state))),
+    wrap(async () => {
+      const state = await load(context.userId, str(data.displayName, 80), str(data.telegramId, 16));
+      void (async () => {
+        try {
+          const { getRequest } = await import("@tanstack/react-start/server");
+          const request = getRequest();
+          if (!request) return;
+          const { ensureSavedWebhooks, requestOrigin } = await import("./bot-start");
+          await ensureSavedWebhooks(requestOrigin(request));
+        } catch {
+          /* webhook setup must not break the circle */
+        }
+      })();
+      return ok(state);
+    }),
   );
 
 export const createGroup = createServerFn({ method: "POST" })
@@ -906,6 +920,16 @@ export const setIntegrations = createServerFn({ method: "POST" })
           return fail("Не удалось проверить токен");
         }
         await sql`update groups set bot_token = ${token} where id = ${groupId}`;
+        try {
+          const { getRequest } = await import("@tanstack/react-start/server");
+          const request = getRequest();
+          if (request) {
+            const { ensureWebhook, requestOrigin } = await import("./bot-start");
+            await ensureWebhook(token, requestOrigin(request));
+          }
+        } catch {
+          /* saving the token still succeeds if Telegram webhook is unreachable */
+        }
       }
       if (data.clearBot === true) {
         await sql`update groups set bot_token = null where id = ${groupId}`;

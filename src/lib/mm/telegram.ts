@@ -18,13 +18,15 @@ declare global {
   }
 }
 
+const TELEGRAM_ID_KEY = "mm-telegram-id";
+
 function digitsOf(id: number | string | undefined): string {
   if (typeof id === "number" && Number.isFinite(id)) return String(Math.trunc(id));
   if (typeof id === "string" && /^\d{5,16}$/.test(id)) return id;
   return "";
 }
 
-export function telegramUserId(): string {
+function readLiveId(): string {
   if (typeof window === "undefined") return "";
   const direct = digitsOf(window.Telegram?.WebApp?.initDataUnsafe?.user?.id);
   if (direct) return direct;
@@ -42,6 +44,31 @@ export function telegramUserId(): string {
   }
 }
 
+function rememberId(id: string) {
+  if (!id || typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(TELEGRAM_ID_KEY, id);
+  } catch {
+    /* private mode */
+  }
+}
+
+export function telegramUserId(): string {
+  const live = readLiveId();
+  if (live) {
+    rememberId(live);
+    return live;
+  }
+  if (typeof window === "undefined") return "";
+  try {
+    return window.sessionStorage.getItem(TELEGRAM_ID_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+if (typeof window !== "undefined") rememberId(readLiveId());
+
 function bootTelegram() {
   const tg = window.Telegram?.WebApp;
   if (!tg) return;
@@ -53,6 +80,7 @@ function bootTelegram() {
   } catch {
     /* older clients reject theme colors */
   }
+  telegramUserId();
 }
 
 export function initTelegram() {

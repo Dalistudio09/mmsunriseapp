@@ -1,6 +1,8 @@
+import { useEffect } from "react";
 import { createRootRoute, HeadContent, Outlet, Scripts } from "@tanstack/react-router";
 import { AuthProvider } from "@/lib/auth/provider";
 import { PreviewHostBridge } from "@/components/preview-host-bridge";
+import { initTelegram } from "@/lib/mm/telegram";
 import appCss from "../styles.css?url";
 
 const APP_NAME = "Mastermind sunrise";
@@ -32,6 +34,7 @@ export const Route = createRootRoute({
       </head>
       <body>
         <PreviewHostBridge />
+        <TelegramBoot />
         <AuthProvider>
           <Outlet />
         </AuthProvider>
@@ -40,3 +43,10 @@ export const Route = createRootRoute({
     </html>
   ),
 });
+
+function TelegramBoot() {
+  useEffect(() => {
+    initTelegram();
+  }, []);
+  return null;
+}
