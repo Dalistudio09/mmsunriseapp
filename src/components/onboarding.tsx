@@ -54,6 +54,15 @@ function WaitScreen() {
   );
 }
 
+function Stat({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div className="rounded-2xl bg-cream px-2 py-3">
+      <p className="font-display text-xl text-pine tabular-nums">{value}</p>
+      <p className="text-xs text-muted">{label}</p>
+    </div>
+  );
+}
+
 function CuratorStart() {
   const { pending, createGroup, state } = useGroup();
   const [name, setName] = useState("");
@@ -100,6 +109,14 @@ export function OwnerDesk() {
         <h1 className="font-display text-3xl text-pine">Доступ</h1>
         <p className="mt-1 text-sm text-muted">Только вы назначаете кураторов. Куратор создаёт свою группу и зовёт участников. Сами вы тоже можете открыть круг.</p>
       </div>
+      {state.stats ? (
+        <section className="card grid grid-cols-2 gap-2 p-4 text-center">
+          <Stat label="группы" value={state.stats.groups} />
+          <Stat label="люди" value={state.stats.members} />
+          <Stat label="обязательства" value={`${state.stats.commitmentsDone}/${state.stats.commitmentsTotal}`} />
+          <Stat label="явки" value={state.stats.attendance} />
+        </section>
+      ) : null}
       <form
         className="card space-y-3 p-4"
         onSubmit={(event) => {

@@ -9,7 +9,7 @@ function clock(ms: number) {
   return `${m}:${s.toString().padStart(2, "0")}`;
 }
 
-export function BreathSession({ item, onClose }: { item: Meditation; onClose: () => void }) {
+export function BreathSession({ item, onClose, onDone }: { item: Meditation; onClose: () => void; onDone?: () => void }) {
   const [running, setRunning] = useState(true);
   const [done, setDone] = useState(false);
   const [sound, setSound] = useState(false);
@@ -21,6 +21,7 @@ export function BreathSession({ item, onClose }: { item: Meditation; onClose: ()
   const [reduced, setReduced] = useState(false);
   const soundRef = useRef(false);
   const audioRef = useRef<AudioContext | null>(null);
+  const noted = useRef(false);
   soundRef.current = sound;
 
   useEffect(() => {
@@ -30,6 +31,12 @@ export function BreathSession({ item, onClose }: { item: Meditation; onClose: ()
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, []);
+
+  useEffect(() => {
+    if (!done || noted.current) return;
+    noted.current = true;
+    onDone?.();
+  }, [done, onDone]);
 
   useEffect(() => {
     if (!running || done) return;

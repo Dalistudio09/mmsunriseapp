@@ -1,4 +1,4 @@
-type TgUser = { id?: number | string };
+type TgUser = { id?: number | string; photo_url?: string };
 
 type TgWebApp = {
   ready: () => void;
@@ -51,6 +51,12 @@ function rememberId(id: string) {
   } catch {
     /* private mode */
   }
+}
+
+export function telegramPhotoUrl(): string {
+  if (typeof window === "undefined") return "";
+  const photo = window.Telegram?.WebApp?.initDataUnsafe?.user?.photo_url;
+  return typeof photo === "string" && photo.startsWith("https://") ? photo.slice(0, 300) : "";
 }
 
 export function telegramUserId(): string {

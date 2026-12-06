@@ -13,10 +13,12 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppBreatheRouteImport } from './routes/_app/breathe'
+import { Route as AppCircleRouteImport } from './routes/_app/circle'
 import { Route as AppGoalsRouteImport } from './routes/_app/goals'
 import { Route as AppLeadRouteImport } from './routes/_app/lead'
 import { Route as AppMeetingsRouteImport } from './routes/_app/meetings'
 import { Route as AppOwnerRouteImport } from './routes/_app/owner'
+import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTasksRouteImport } from './routes/_app/tasks'
 import { Route as ApiTelegramRouteImport } from './routes/api/telegram'
 import { Route as AppJoinCodeRouteImport } from './routes/_app/join/$code'
@@ -41,6 +43,11 @@ const AppBreatheRoute = AppBreatheRouteImport.update({
   path: '/breathe',
   getParentRoute: () => AppRoute,
 } as any)
+const AppCircleRoute = AppCircleRouteImport.update({
+  id: '/circle',
+  path: '/circle',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppGoalsRoute = AppGoalsRouteImport.update({
   id: '/goals',
   path: '/goals',
@@ -59,6 +66,11 @@ const AppMeetingsRoute = AppMeetingsRouteImport.update({
 const AppOwnerRoute = AppOwnerRouteImport.update({
   id: '/owner',
   path: '/owner',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppSettingsRoute = AppSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => AppRoute,
 } as any)
 const AppTasksRoute = AppTasksRouteImport.update({
@@ -86,10 +98,12 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/login': typeof LoginRoute
   '/breathe': typeof AppBreatheRoute
+  '/circle': typeof AppCircleRoute
   '/goals': typeof AppGoalsRoute
   '/lead': typeof AppLeadRoute
   '/meetings': typeof AppMeetingsRoute
   '/owner': typeof AppOwnerRoute
+  '/settings': typeof AppSettingsRoute
   '/tasks': typeof AppTasksRoute
   '/api/telegram': typeof ApiTelegramRoute
   '/join/$code': typeof AppJoinCodeRoute
@@ -98,10 +112,12 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/breathe': typeof AppBreatheRoute
+  '/circle': typeof AppCircleRoute
   '/goals': typeof AppGoalsRoute
   '/lead': typeof AppLeadRoute
   '/meetings': typeof AppMeetingsRoute
   '/owner': typeof AppOwnerRoute
+  '/settings': typeof AppSettingsRoute
   '/tasks': typeof AppTasksRoute
   '/api/telegram': typeof ApiTelegramRoute
   '/': typeof AppIndexRoute
@@ -113,10 +129,12 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
   '/_app/breathe': typeof AppBreatheRoute
+  '/_app/circle': typeof AppCircleRoute
   '/_app/goals': typeof AppGoalsRoute
   '/_app/lead': typeof AppLeadRoute
   '/_app/meetings': typeof AppMeetingsRoute
   '/_app/owner': typeof AppOwnerRoute
+  '/_app/settings': typeof AppSettingsRoute
   '/_app/tasks': typeof AppTasksRoute
   '/api/telegram': typeof ApiTelegramRoute
   '/_app/': typeof AppIndexRoute
@@ -129,10 +147,12 @@ export interface FileRouteTypes {
     | '/'
     | '/login'
     | '/breathe'
+    | '/circle'
     | '/goals'
     | '/lead'
     | '/meetings'
     | '/owner'
+    | '/settings'
     | '/tasks'
     | '/api/telegram'
     | '/join/$code'
@@ -141,10 +161,12 @@ export interface FileRouteTypes {
   to:
     | '/login'
     | '/breathe'
+    | '/circle'
     | '/goals'
     | '/lead'
     | '/meetings'
     | '/owner'
+    | '/settings'
     | '/tasks'
     | '/api/telegram'
     | '/'
@@ -155,10 +177,12 @@ export interface FileRouteTypes {
     | '/_app'
     | '/login'
     | '/_app/breathe'
+    | '/_app/circle'
     | '/_app/goals'
     | '/_app/lead'
     | '/_app/meetings'
     | '/_app/owner'
+    | '/_app/settings'
     | '/_app/tasks'
     | '/api/telegram'
     | '/_app/'
@@ -203,6 +227,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppBreatheRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/circle': {
+      id: '/_app/circle'
+      path: '/circle'
+      fullPath: '/circle'
+      preLoaderRoute: typeof AppCircleRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/goals': {
       id: '/_app/goals'
       path: '/goals'
@@ -229,6 +260,13 @@ declare module '@tanstack/react-router' {
       path: '/owner'
       fullPath: '/owner'
       preLoaderRoute: typeof AppOwnerRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/settings': {
+      id: '/_app/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof AppSettingsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/tasks': {
@@ -264,10 +302,12 @@ declare module '@tanstack/react-router' {
 
 interface AppRouteChildren {
   AppBreatheRoute: typeof AppBreatheRoute
+  AppCircleRoute: typeof AppCircleRoute
   AppGoalsRoute: typeof AppGoalsRoute
   AppLeadRoute: typeof AppLeadRoute
   AppMeetingsRoute: typeof AppMeetingsRoute
   AppOwnerRoute: typeof AppOwnerRoute
+  AppSettingsRoute: typeof AppSettingsRoute
   AppTasksRoute: typeof AppTasksRoute
   AppIndexRoute: typeof AppIndexRoute
   AppJoinCodeRoute: typeof AppJoinCodeRoute
@@ -275,10 +315,12 @@ interface AppRouteChildren {
 
 const AppRouteChildren: AppRouteChildren = {
   AppBreatheRoute: AppBreatheRoute,
+  AppCircleRoute: AppCircleRoute,
   AppGoalsRoute: AppGoalsRoute,
   AppLeadRoute: AppLeadRoute,
   AppMeetingsRoute: AppMeetingsRoute,
   AppOwnerRoute: AppOwnerRoute,
+  AppSettingsRoute: AppSettingsRoute,
   AppTasksRoute: AppTasksRoute,
   AppIndexRoute: AppIndexRoute,
   AppJoinCodeRoute: AppJoinCodeRoute,

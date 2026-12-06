@@ -7,7 +7,7 @@ import { tap } from "@/lib/mm/telegram";
 
 export const Route = createFileRoute("/_app/tasks")({ component: TasksPage });
 
-function TasksPage() {
+export function PairTasks({ nested = false }: { nested?: boolean }) {
   const { state, pending, createTask, setTaskDone, deleteTask } = useGroup();
   const active = state?.active;
   const [title, setTitle] = useState("");
@@ -19,10 +19,14 @@ function TasksPage() {
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="font-display text-3xl text-pine">Задания</h1>
-        <p className="mt-1 text-sm text-muted">Парные. Создаёт только куратор, закрывает пара.</p>
-      </div>
+      {nested ? (
+        <p className="text-sm text-muted">Парные. Создаёт только куратор, закрывает пара.</p>
+      ) : (
+        <div>
+          <h1 className="font-display text-3xl text-pine">Парные задания</h1>
+          <p className="mt-1 text-sm text-muted">Парные. Создаёт только куратор, закрывает пара.</p>
+        </div>
+      )}
       {active.role === "curator" ? (
         <form
           className="card space-y-3 p-4"
@@ -117,4 +121,8 @@ function TasksPage() {
       </ul>
     </div>
   );
+}
+
+function TasksPage() {
+  return <PairTasks />;
 }

@@ -21,6 +21,7 @@ import type {
   Task,
 } from "./types";
 import { canonicalLabel, isDirectionKind, type DirectionKind } from "./directions";
+import { badgesFrom, loadCycle, weekKey } from "./cycle";
 
 const KINDS: ReactionKind[] = ["warm", "bravo", "spark", "together"];
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -290,6 +291,52 @@ async function remindUpcoming(sql: Sql, groupId: string, userId: string) {
   }
 }
 
+async function remindCycle(sql: Sql, groupId: string, userId: string, meetings: Meeting[]) {
+  const upcoming = meetings
+    .filter((meeting) => new Date(meeting.startsAt).getTime() > Date.now() - 30 * 60 * 1000)
+    .sort((a, b) => +new Date(a.startsAt) - +new Date(b.startsAt))[0];
+  if (!upcoming) return;
+  const hours = (new Date(upcoming.startsAt).getTime() - Date.now()) / 36e5;
+  const marks: { ref: string; title: string; body: string; when: boolean }[] = [
+    {
+      ref: `mid:${upcoming.id}`,
+      title: "Середина недели",
+      body: "Как продвигаются обязательства?",
+      when: hours >= 48 && hours <= 120,
+    },
+    {
+      ref: `eve:${upcoming.id}`,
+      title: "До встречи сутки",
+      body: "Отметь, что сделал, до встречи",
+      when: hours >= 12 && hours <= 30,
+    },
+    {
+      ref: `hour:${upcoming.id}`,
+      title: "Скоро встреча",
+      body: `${upcoming.title} начнётся в ближайший час`,
+      when: hours >= 0.4 && hours <= 1.4,
+    },
+  ];
+  for (const mark of marks) {
+    if (!mark.when) continue;
+    const existing = await sql<{ id: number }>`
+      select id from notifications where user_id = ${userId} and ref = ${mark.ref} limit 1
+    `;
+    if (!existing.length) {
+      await sql`
+        insert into notifications (user_id, group_id, kind, title, body, ref)
+        values (${userId}, ${groupId}, 'cycle', ${mark.title}, ${mark.body}, ${mark.ref})
+      `;
+    }
+    const inserted = await sql<{ ref: string }>`
+      insert into telegram_sent (group_id, ref) values (${groupId}, ${mark.ref})
+      on conflict do nothing
+      returning ref
+    `;
+    if (inserted.length) await sendToGroup(sql, groupId, `Mastermind sunrise\n${mark.body}`);
+  }
+}
+
 function mapComments(
   rows: { id: number; target_type: string; target_id: number; user_id: string; body: string; created_at: unknown; author_name: string | null }[],
   type: string,
@@ -319,15 +366,19 @@ function mapReactions(
   });
 }
 
-function groupProgress(goals: { progress: number }[], tasks: { status: string }[]): number {
+function groupProgress(
+  goals: { progress: number }[],
+  tasks: { status: string }[],
+  commitScore: number | null = null,
+): number {
   const hasGoals = goals.length > 0;
   const hasTasks = tasks.length > 0;
   const goalsAvg = hasGoals ? goals.reduce((sum, goal) => sum + goal.progress, 0) / goals.length : 0;
   const tasksAvg = hasTasks ? (tasks.filter((task) => task.status === "done").length / tasks.length) * 100 : 0;
-  if (hasGoals && hasTasks) return Math.round(goalsAvg * 0.7 + tasksAvg * 0.3);
-  if (hasGoals) return Math.round(goalsAvg);
-  if (hasTasks) return Math.round(tasksAvg);
-  return 0;
+  const base = hasGoals && hasTasks ? goalsAvg * 0.7 + tasksAvg * 0.3 : hasGoals ? goalsAvg : hasTasks ? tasksAvg : 0;
+  if (commitScore == null) return Math.round(base);
+  if (!hasGoals && !hasTasks) return commitScore;
+  return Math.round(base * 0.65 + commitScore * 0.35);
 }
 
 async function ensureProfile(sql: Sql, userId: string, hint: string) {
@@ -348,9 +399,93 @@ async function ensureProfile(sql: Sql, userId: string, hint: string) {
   return { user_id: userId, display_name: name, friend_code: friend, active_group_id: null as string | null };
 }
 
-async function snapshot(sql: Sql, userId: string, hint: string, telegramId = ""): Promise<GroupState> {
+async function ownerPulse(sql: Sql) {
+  const rows = await sql<{ groups: number; members: number; done: number; total: number; attendance: number }>`
+    select
+      (select count(*)::int from groups) as groups,
+      (select count(*)::int from members) as members,
+      (select count(*)::int from commitments where status = 'done') as done,
+      (select count(*)::int from commitments) as total,
+      (select count(*)::int from presence where present = true) as attendance
+  `;
+  const row = rows[0];
+  return {
+    groups: row?.groups ?? 0,
+    members: row?.members ?? 0,
+    commitmentsDone: row?.done ?? 0,
+    commitmentsTotal: row?.total ?? 0,
+    attendance: row?.attendance ?? 0,
+  };
+}
+
+async function rememberBadges(
+  sql: Sql,
+  groupId: string,
+  userId: string,
+  badges: { id: string; title: string; hint: string; earned: boolean }[],
+  already: Set<string>,
+): Promise<AppNotification[]> {
+  const fresh: AppNotification[] = [];
+  for (const badge of badges) {
+    if (!badge.earned || already.has(badge.id)) continue;
+    const inserted = await sql<{ badge_id: string }>`
+      insert into badge_earned (user_id, badge_id, group_id)
+      values (${userId}, ${badge.id}, ${groupId})
+      on conflict do nothing
+      returning badge_id
+    `;
+    if (!inserted.length) continue;
+    const notes = await sql<{ id: number; created_at: unknown }>`
+      insert into notifications (user_id, group_id, kind, title, body)
+      values (${userId}, ${groupId}, 'badge', 'Полка достижений', ${`«${badge.title}». ${badge.hint}`.slice(0, 240)})
+      returning id, created_at
+    `;
+    if (notes[0]) {
+      fresh.push({
+        id: notes[0].id,
+        kind: "badge",
+        title: "Полка достижений",
+        body: `«${badge.title}». ${badge.hint}`,
+        createdAt: isoOf(notes[0].created_at) ?? "",
+        read: false,
+      });
+    }
+    void pingBadge(sql, groupId, userId, badge.title, badge.hint);
+  }
+  return fresh;
+}
+
+async function pingBadge(sql: Sql, groupId: string, userId: string, title: string, hint: string) {
+  const people = await sql<{ telegram_id: string | null }>`
+    select telegram_id from profiles where user_id = ${userId}
+  `;
+  const bots = await sql<{ bot_token: string | null }>`
+    select bot_token from groups where id = ${groupId}
+  `;
+  const chat = people[0]?.telegram_id;
+  const token = bots[0]?.bot_token;
+  if (!chat || !token || !TOKEN_RE.test(token)) return;
+  try {
+    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chat,
+        text: `Полка достижений\n«${title}». ${hint}`.slice(0, 500),
+      }),
+      signal: AbortSignal.timeout(2500),
+    });
+  } catch {
+    /* badge still stands without the bot */
+  }
+}
+
+async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "", photo = ""): Promise<GroupState> {
   const profile = await ensureProfile(sql, userId, hint);
   await bindTelegram(sql, userId, telegramId);
+  if (photo.startsWith("https://")) {
+    await sql`update profiles set photo_url = ${photo} where user_id = ${userId}`;
+  }
   const account = await accountOf(sql, userId);
   const me = {
     userId,
@@ -358,11 +493,13 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "")
     friendCode: profile.friend_code,
     platformRole: account.platformRole,
     blocked: account.blocked,
+    helpNeed: null as string | null,
   };
   if (account.blocked) {
-    return { me, groups: [], active: null, directory: null };
+    return { me, groups: [], active: null, directory: null, stats: null };
   }
   const directory = account.platformRole === "owner" ? await loadDirectory(sql) : null;
+  const stats = account.platformRole === "owner" ? await ownerPulse(sql) : null;
   const groups = await sql<{ id: string; name: string; role: string }>`
     select g.id, g.name, m.role
     from members m
@@ -386,6 +523,7 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "")
     })),
     active: null,
     directory,
+    stats,
   };
   if (!activeId) return base;
 
@@ -460,8 +598,14 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "")
         place_id: number | null;
         notes: string | null;
         place_name: string | null;
+        format: string | null;
+        join_url: string | null;
+        repeat_rule: string | null;
+        hot_seats: string | null;
+        seat_minutes: number | null;
       }>`
-        select mt.id, mt.title, mt.starts_at, mt.place_id, mt.notes, p.name as place_name
+        select mt.id, mt.title, mt.starts_at, mt.place_id, mt.notes, p.name as place_name,
+               mt.format, mt.join_url, mt.repeat_rule, mt.hot_seats, mt.seat_minutes
         from meetings mt
         left join places p on p.id = mt.place_id
         where mt.group_id = ${activeId}
@@ -563,6 +707,11 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "")
     placeId: row.place_id,
     placeName: row.place_name,
     notes: row.notes,
+    format: row.format === "online" || row.format === "mixed" ? row.format : "offline",
+    joinUrl: row.join_url,
+    repeat: row.repeat_rule === "weekly" || row.repeat_rule === "biweekly" ? row.repeat_rule : "once",
+    hotSeats: (row.hot_seats ?? "").split(",").map((item) => item.trim()).filter(Boolean),
+    seatMinutes: row.seat_minutes && row.seat_minutes > 0 ? row.seat_minutes : 15,
   }));
 
   const notifications: AppNotification[] = noteRows.map((row) => ({
@@ -586,6 +735,14 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "")
     return [{ id: row.id, userId: row.user_id, kind: row.kind, label: row.label }];
   });
 
+  const cycle = await loadCycle(sql, activeId, userId);
+  const hotIds = new Set(meetings.flatMap((meeting) => meeting.hotSeats));
+  for (const person of cycle.people) {
+    person.hotSeats = meetings.filter((meeting) => meeting.hotSeats.includes(person.userId)).length;
+  }
+  const goalDone = goals.some((goal) => goal.ownerId === userId && goal.status === "done");
+  const hasGoal = goals.some((goal) => goal.ownerId === userId);
+  me.helpNeed = cycle.helpNeed;
   const active: ActiveGroup = {
     id: activeId,
     name: meta?.name ?? "Группа",
@@ -594,7 +751,7 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "")
     telegramChatId: curator ? meta?.telegram_chat_id ?? null : null,
     botOn: curator ? Boolean(meta?.bot_token) : false,
     role,
-    progress: groupProgress(goals, tasks),
+    progress: groupProgress(goals, tasks, cycle.commitScore),
     members,
     directions,
     goals,
@@ -603,7 +760,28 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "")
     meetings,
     notifications,
     unread: num(unreadRows[0]?.c) ?? 0,
+    commitments: cycle.commitments,
+    weekKey: cycle.weekKey,
+    remindersOn: cycle.remindersOn,
+    communityName: cycle.communityName,
+    logoUrl: cycle.logoUrl,
+    people: cycle.people,
+    wins: cycle.wins,
+    books: cycle.books,
+    badges: badgesFrom(cycle.badgeSource, cycle.earned, cycle.flags, hotIds, userId, goalDone, hasGoal),
+    quote: cycle.quote,
+    presence: cycle.presence,
+    seatNotes: cycle.seatNotes,
+    onboarded: cycle.onboarded,
+    appearance: cycle.appearance,
   };
+
+  if (cycle.remindersOn) await remindCycle(sql, activeId, userId, meetings);
+  const unlocked = await rememberBadges(sql, activeId, userId, active.badges, cycle.earned);
+  if (unlocked.length) {
+    active.unread += unlocked.length;
+    active.notifications = [...unlocked, ...active.notifications].slice(0, 30);
+  }
 
   return { ...base, active };
 }
@@ -628,9 +806,9 @@ function chatUrlOf(value: string): { url: string | null; error: string | null } 
   return { url: url.toString(), error: null };
 }
 
-async function load(userId: string, hint: string, telegramId: string) {
+async function load(userId: string, hint: string, telegramId: string, photo = "") {
   const sql = await getSql();
-  return snapshot(sql, userId, hint, telegramId);
+  return snapshot(sql, userId, hint, telegramId, photo);
 }
 
 export const getState = createServerFn({ method: "POST" })
@@ -638,7 +816,7 @@ export const getState = createServerFn({ method: "POST" })
   .validator((input: unknown) => bag(input))
   .handler(async ({ context, data }) =>
     wrap(async () => {
-      const state = await load(context.userId, str(data.displayName, 80), str(data.telegramId, 16));
+      const state = await load(context.userId, str(data.displayName, 80), str(data.telegramId, 16), str(data.photoUrl, 300));
       void (async () => {
         try {
           const { getRequest } = await import("@tanstack/react-start/server");
@@ -1361,14 +1539,25 @@ export const createMeeting = createServerFn({ method: "POST" })
       const sql = await getSql();
       const me = await memberOf(sql, groupId, context.userId);
       if (!me || me.role !== "curator") return fail("Встречи ставит куратор");
+      const format = data.format === "online" || data.format === "mixed" ? data.format : "offline";
+      const repeat = data.repeat === "weekly" || data.repeat === "biweekly" ? data.repeat : "once";
+      const joinUrl = str(data.joinUrl, 300);
+      const seatMinutes = int(data.seatMinutes) ?? 15;
+      const hotSeats = Array.isArray(data.hotSeats) ? data.hotSeats.filter((item) => typeof item === "string").slice(0, 4).join(",") : "";
       if (placeId != null) {
         const places = await sql<{ id: number }>`select id from places where id = ${placeId} and group_id = ${groupId}`;
         if (!places.length) return fail("Это место не из списка группы");
       }
-      await sql`
-        insert into meetings (group_id, title, starts_at, place_id, notes, created_by)
-        values (${groupId}, ${title}, ${when.toISOString()}, ${placeId}, ${notes || null}, ${context.userId})
-      `;
+      const copies = repeat === "weekly" ? 4 : repeat === "biweekly" ? 3 : 1;
+      const step = repeat === "biweekly" ? 14 : 7;
+      for (let index = 0; index < copies; index += 1) {
+        const at = new Date(when.getTime() + index * step * 86400000);
+        if (index > 0 && repeat === "once") break;
+        await sql`
+          insert into meetings (group_id, title, starts_at, place_id, notes, created_by, format, join_url, repeat_rule, hot_seats, seat_minutes)
+          values (${groupId}, ${title}, ${at.toISOString()}, ${placeId}, ${notes || null}, ${context.userId}, ${format}, ${joinUrl || null}, ${repeat}, ${hotSeats || null}, ${seatMinutes})
+        `;
+      }
       await logEvent(sql, groupId, context.userId, "meeting", `Встреча: ${title}`);
       const others = await sql<{ user_id: string }>`
         select user_id from members where group_id = ${groupId} and user_id <> ${context.userId}
@@ -1411,6 +1600,322 @@ export const markNotificationsRead = createServerFn({ method: "POST" })
         where user_id = ${context.userId} and group_id = ${groupId} and read_at is null
       `;
       return ok(await snapshot(sql, context.userId, ""));
+    }),
+  );
+
+export const createCommitment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const groupId = gid(data);
+      const body = str(data.body, 180);
+      const goalId = data.goalId == null || data.goalId === "" ? null : int(data.goalId);
+      if (!groupId) return fail("Группа не найдена");
+      if (body.length < 2) return fail("Напишите, что берёте на неделю");
+      const sql = await getSql();
+      const me = await memberOf(sql, groupId, context.userId);
+      if (!me) return fail("Нет доступа");
+      const key = data.week === "next" ? weekKey(new Date(), 1) : weekKey();
+      const count = await sql<{ c: number }>`
+        select count(*)::int as c from commitments
+        where group_id = ${groupId} and user_id = ${context.userId} and week_key = ${key}
+      `;
+      if ((count[0]?.c ?? 0) >= 3) return fail("На неделю хватит трёх обязательств");
+      await sql`
+        insert into commitments (group_id, user_id, week_key, body, goal_id)
+        values (${groupId}, ${context.userId}, ${key}, ${body}, ${goalId})
+      `;
+      await logEvent(sql, groupId, context.userId, "commitment", `Обязательство: ${body}`);
+      return ok(await snapshot(sql, context.userId, ""), data.week === "next" ? "На следующую неделю" : "Обязательство на эту неделю");
+    }),
+  );
+
+export const setCommitment = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const groupId = gid(data);
+      const id = int(data.commitmentId);
+      const status = data.status === "done" || data.status === "missed" || data.status === "open" ? data.status : null;
+      const why = str(data.why, 180);
+      if (!groupId || id == null || !status) return fail("Обязательство не найдено");
+      if (status === "missed" && why.length < 2) return fail("Коротко напишите, почему не вышло");
+      const sql = await getSql();
+      const me = await memberOf(sql, groupId, context.userId);
+      if (!me) return fail("Нет доступа");
+      const rows = await sql<{ user_id: string }>`
+        select user_id from commitments where id = ${id} and group_id = ${groupId}
+      `;
+      if (!rows[0] || (rows[0].user_id !== context.userId && me.role !== "curator")) return fail("Это чужое обязательство");
+      await sql`
+        update commitments set status = ${status}, why = ${why || null}
+        where id = ${id} and group_id = ${groupId}
+      `;
+      return ok(await snapshot(sql, context.userId, ""), status === "done" ? "Отмечено. Ёлка это видит." : "Сохранили");
+    }),
+  );
+
+export const setPresence = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const groupId = gid(data);
+      const meetingId = int(data.meetingId);
+      const personId = str(data.userId, 80) || context.userId;
+      const present = data.present !== false;
+      if (!groupId || meetingId == null) return fail("Встреча не найдена");
+      const sql = await getSql();
+      const me = await memberOf(sql, groupId, context.userId);
+      if (!me) return fail("Нет доступа");
+      if (personId !== context.userId && me.role !== "curator") return fail("Чужое присутствие отмечает куратор");
+      await sql`
+        insert into presence (meeting_id, user_id, present) values (${meetingId}, ${personId}, ${present})
+        on conflict (meeting_id, user_id) do update set present = ${present}
+      `;
+      return ok(await snapshot(sql, context.userId, ""));
+    }),
+  );
+
+export const addSeatNote = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const groupId = gid(data);
+      const meetingId = int(data.meetingId);
+      const personId = str(data.userId, 80);
+      const body = str(data.body, 400);
+      if (!groupId || meetingId == null || !personId) return fail("Некого записать");
+      if (body.length < 2) return fail("Напишите совет или заметку");
+      const sql = await getSql();
+      const me = await memberOf(sql, groupId, context.userId);
+      if (!me) return fail("Нет доступа");
+      await sql`
+        insert into seat_notes (meeting_id, user_id, author_id, body)
+        values (${meetingId}, ${personId}, ${context.userId}, ${body})
+      `;
+      return ok(await snapshot(sql, context.userId, ""), "Заметка сохранится в профиле");
+    }),
+  );
+
+export const setHotSeats = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const groupId = gid(data);
+      const meetingId = int(data.meetingId);
+      const seats = Array.isArray(data.userIds) ? data.userIds.filter((item) => typeof item === "string").slice(0, 2) : [];
+      const minutes = int(data.seatMinutes);
+      if (!groupId || meetingId == null) return fail("Встреча не найдена");
+      const sql = await getSql();
+      const me = await memberOf(sql, groupId, context.userId);
+      if (!me || me.role !== "curator") return fail("Повестку ставит куратор");
+      await sql`
+        update meetings set hot_seats = ${seats.join(",")}, seat_minutes = ${minutes && minutes > 0 ? minutes : 15}
+        where id = ${meetingId} and group_id = ${groupId}
+      `;
+      return ok(await snapshot(sql, context.userId, ""), "Горячий стул назначен");
+    }),
+  );
+
+export const saveAppearance = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const theme = data.theme === "dark" || data.theme === "auto" ? data.theme : "light";
+      const accent = ["pine", "blue", "wine", "graphite", "gold", "violet"].includes(String(data.accent)) ? String(data.accent) : "pine";
+      const paper = data.paper === "white" || data.paper === "gray" ? data.paper : "cream";
+      const textSize = data.textSize === "large" ? "large" : "normal";
+      const sql = await getSql();
+      await sql`
+        update profiles set theme = ${theme}, accent = ${accent}, paper = ${paper}, text_size = ${textSize}
+        where user_id = ${context.userId}
+      `;
+      return ok(await snapshot(sql, context.userId, ""), "Оформление сохранено");
+    }),
+  );
+
+export const setHelpNeed = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const text = str(data.body, 180);
+      const sql = await getSql();
+      await sql`update profiles set help_need = ${text || null} where user_id = ${context.userId}`;
+      return ok(await snapshot(sql, context.userId, ""), "Круг увидит, с чем помочь");
+    }),
+  );
+
+export const markBook = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const bookId = str(data.bookId, 40);
+      const status = data.status === "read" || data.status === "want" ? data.status : "none";
+      if (!bookId) return fail("Книга не найдена");
+      const sql = await getSql();
+      if (status === "none") {
+        await sql`delete from book_marks where user_id = ${context.userId} and book_id = ${bookId}`;
+      } else {
+        await sql`
+          insert into book_marks (user_id, book_id, status) values (${context.userId}, ${bookId}, ${status})
+          on conflict (user_id, book_id) do update set status = ${status}
+        `;
+      }
+      return ok(await snapshot(sql, context.userId, ""));
+    }),
+  );
+
+export const addWin = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const groupId = gid(data);
+      const body = str(data.body, 280);
+      if (!groupId) return fail("Группа не найдена");
+      if (body.length < 2) return fail("Напишите, что получилось");
+      const sql = await getSql();
+      const me = await memberOf(sql, groupId, context.userId);
+      if (!me) return fail("Нет доступа");
+      await sql`insert into wins (group_id, user_id, body) values (${groupId}, ${context.userId}, ${body})`;
+      return ok(await snapshot(sql, context.userId, ""), "Победа на стене круга");
+    }),
+  );
+
+export const reactWin = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const groupId = gid(data);
+      const winId = int(data.winId);
+      if (!groupId || winId == null) return fail("Запись не найдена");
+      const sql = await getSql();
+      const me = await memberOf(sql, groupId, context.userId);
+      if (!me) return fail("Нет доступа");
+      const existing = await sql<{ user_id: string }>`
+        select user_id from win_reactions where win_id = ${winId} and user_id = ${context.userId}
+      `;
+      if (existing.length) {
+        await sql`delete from win_reactions where win_id = ${winId} and user_id = ${context.userId}`;
+      } else {
+        await sql`insert into win_reactions (win_id, user_id) values (${winId}, ${context.userId})`;
+      }
+      return ok(await snapshot(sql, context.userId, ""));
+    }),
+  );
+
+export const addCustomBadge = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const groupId = gid(data);
+      const title = str(data.title, 40);
+      const hint = str(data.hint, 120);
+      const condition = str(data.condition, 40);
+      if (!groupId || title.length < 2) return fail("Дайте достижению имя");
+      const sql = await getSql();
+      const account = await accountOf(sql, context.userId);
+      const me = await memberOf(sql, groupId, context.userId);
+      if (account.platformRole !== "owner" && me?.role !== "curator") return fail("Достижения добавляет владелец или куратор");
+      const id = `custom-${Date.now()}`;
+      await sql`
+        insert into badge_defs (id, group_id, title, hint, condition_key)
+        values (${id}, ${groupId}, ${title}, ${hint || "Особое достижение круга"}, ${condition || "first_done"})
+      `;
+      return ok(await snapshot(sql, context.userId, ""), "Достижение на полке");
+    }),
+  );
+
+export const setCommunity = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const groupId = gid(data);
+      const name = str(data.name, 48);
+      const logo = str(data.logoUrl, 300);
+      if (!groupId) return fail("Группа не найдена");
+      const sql = await getSql();
+      const account = await accountOf(sql, context.userId);
+      const me = await memberOf(sql, groupId, context.userId);
+      if (account.platformRole !== "owner" && me?.role !== "curator") return fail("Название задаёт владелец или куратор");
+      await sql`
+        update groups set community_name = ${name || null}, logo_url = ${logo || null}
+        where id = ${groupId}
+      `;
+      return ok(await snapshot(sql, context.userId, ""), "Название круга обновлено");
+    }),
+  );
+
+export const finishOnboarding = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context }) =>
+    wrap(async () => {
+      const sql = await getSql();
+      await sql`update profiles set onboarded = true where user_id = ${context.userId}`;
+      return ok(await snapshot(sql, context.userId, ""));
+    }),
+  );
+
+export const logBreath = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const id = str(data.meditationId, 40) || "box";
+      const sql = await getSql();
+      await sql`insert into breath_log (user_id, meditation_id) values (${context.userId}, ${id})`;
+      return ok(await snapshot(sql, context.userId, ""), "Практика засчитана");
+    }),
+  );
+
+export const setReminders = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const groupId = gid(data);
+      if (!groupId) return fail("Группа не найдена");
+      const sql = await getSql();
+      const me = await memberOf(sql, groupId, context.userId);
+      if (!me || me.role !== "curator") return fail("Напоминания включает куратор");
+      await sql`update groups set reminders_on = ${data.enabled !== false} where id = ${groupId}`;
+      return ok(await snapshot(sql, context.userId, ""), data.enabled === false ? "Напоминания выключены" : "Напоминания включены");
+    }),
+  );
+
+const BOOK_CATEGORIES = new Set(["mind", "money", "habits", "relations", "health"]);
+
+export const saveBook = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => bag(input))
+  .handler(async ({ context, data }) =>
+    wrap(async () => {
+      const title = str(data.title, 80);
+      const author = str(data.author, 80);
+      const about = str(data.about, 160);
+      const category = BOOK_CATEGORIES.has(String(data.category)) ? String(data.category) : "mind";
+      if (title.length < 2 || author.length < 2) return fail("Нужны название и автор");
+      const sql = await getSql();
+      const account = await accountOf(sql, context.userId);
+      if (account.platformRole !== "owner") return fail("Список книг правит владелец");
+      const id = `b${Date.now().toString(36)}`;
+      await sql`
+        insert into books (id, title, author, about, category)
+        values (${id}, ${title}, ${author}, ${about || "Книга круга."}, ${category})
+      `;
+      return ok(await snapshot(sql, context.userId, ""), "Книга в комнате мотивации");
     }),
   );
 

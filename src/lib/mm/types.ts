@@ -68,6 +68,11 @@ export type Meeting = {
   placeId: number | null;
   placeName: string | null;
   notes: string | null;
+  format: "offline" | "online" | "mixed";
+  joinUrl: string | null;
+  repeat: "once" | "weekly" | "biweekly";
+  hotSeats: string[];
+  seatMinutes: number;
 };
 
 export type AppNotification = {
@@ -91,6 +96,72 @@ export type Direction = {
   userId: string;
   kind: DirectionKind;
   label: string;
+};
+
+export type CommitmentStatus = "open" | "done" | "missed";
+
+export type Commitment = {
+  id: number;
+  userId: string;
+  authorName: string;
+  weekKey: string;
+  body: string;
+  status: CommitmentStatus;
+  why: string | null;
+  goalId: number | null;
+  meetingId: number | null;
+};
+
+export type PersonCard = {
+  userId: string;
+  photoUrl: string | null;
+  helpNeed: string | null;
+  commitmentsDone: number;
+  meetingsAttended: number;
+  hotSeats: number;
+};
+
+export type WinPost = {
+  id: number;
+  userId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+  reactions: number;
+  mine: boolean;
+};
+
+export type BookCard = {
+  id: string;
+  title: string;
+  author: string;
+  about: string;
+  category: string;
+  status: "none" | "want" | "read";
+};
+
+export type BadgeCard = {
+  id: string;
+  title: string;
+  hint: string;
+  earned: boolean;
+  custom: boolean;
+};
+
+export type SeatNote = {
+  id: number;
+  meetingId: number;
+  userId: string;
+  authorId: string;
+  authorName: string;
+  body: string;
+};
+
+export type Appearance = {
+  theme: "light" | "dark" | "auto";
+  accent: "pine" | "blue" | "wine" | "graphite" | "gold" | "violet";
+  paper: "cream" | "white" | "gray";
+  textSize: "normal" | "large";
 };
 
 export type GroupSummary = {
@@ -131,6 +202,28 @@ export type ActiveGroup = {
   meetings: Meeting[];
   notifications: AppNotification[];
   unread: number;
+  commitments: Commitment[];
+  weekKey: string;
+  remindersOn: boolean;
+  communityName: string | null;
+  logoUrl: string | null;
+  people: PersonCard[];
+  wins: WinPost[];
+  books: BookCard[];
+  badges: BadgeCard[];
+  quote: { body: string; author: string };
+  presence: { meetingId: number; userId: string }[];
+  seatNotes: SeatNote[];
+  onboarded: boolean;
+  appearance: Appearance;
+};
+
+export type OwnerPulse = {
+  groups: number;
+  members: number;
+  commitmentsDone: number;
+  commitmentsTotal: number;
+  attendance: number;
 };
 
 export type GroupState = {
@@ -140,10 +233,12 @@ export type GroupState = {
     friendCode: string;
     platformRole: PlatformRole;
     blocked: boolean;
+    helpNeed: string | null;
   };
   groups: GroupSummary[];
   active: ActiveGroup | null;
   directory: DirectoryPerson[] | null;
+  stats: OwnerPulse | null;
 };
 
 export type ActionResult =

@@ -1,25 +1,36 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Bell, MapPin, Settings, Shield, Sun, Target, Users, Wind } from "lucide-react";
+import { Bell, MapPin, Settings, Shield, Sparkles, Sun, Target, Users } from "lucide-react";
 import { initTelegram } from "@/lib/mm/telegram";
 import { formatWhen } from "@/lib/mm/format";
+import type { Appearance } from "@/lib/mm/types";
 import { BootScreen } from "./boot";
 import { useGroup } from "./group-context";
 import { BlockedScreen, EmptyGate } from "./onboarding";
 import { Btn, Flash } from "./ui";
+import { Welcome } from "./welcome";
+import { MeetingRoom } from "./meeting-room";
+
+const RoomCtx = createContext<(id: number) => void>(() => {});
+
+export function useOpenMeeting() {
+  return useContext(RoomCtx);
+}
 
 const LINKS = [
   { to: "/", label: "Дом", icon: Sun, exact: true },
   { to: "/goals", label: "Цели", icon: Target, exact: false },
-  { to: "/tasks", label: "Дела", icon: Users, exact: false },
   { to: "/meetings", label: "Встречи", icon: MapPin, exact: false },
-  { to: "/breathe", label: "Тишина", icon: Wind, exact: false },
+  { to: "/circle", label: "Круг", icon: Users, exact: false },
+  { to: "/breathe", label: "Мотивация", icon: Sparkles, exact: false },
 ] as const;
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const { state, loading, error, notice, clearFlash, refresh, markRead } = useGroup();
   const [bell, setBell] = useState(false);
+  const [room, setRoom] = useState<number | null>(null);
+  useLook(state?.active?.appearance);
 
   useEffect(() => {
     initTelegram();
@@ -68,22 +79,29 @@ export function Shell({ children }: { children: ReactNode }) {
   const active = state.active;
   const isOwner = state.me.platformRole === "owner";
   const showApp = Boolean(active) || joining || (ownerRoute && isOwner);
+  const brand = active?.communityName || "Mastermind";
+  const logo = active?.logoUrl?.startsWith("https://") ? active.logoUrl : null;
+  const canAccess = isOwner || active?.role === "curator";
 
   return (
+    <RoomCtx.Provider value={setRoom}>
     <div className="mx-auto min-h-dvh max-w-xl">
       <header className="sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-line bg-cream/90 px-4 py-3 backdrop-blur-md">
-        <Link to="/" className="min-w-0">
-          <p className="text-xs font-semibold tracking-widest text-gold-deep uppercase">Mastermind</p>
-          <p className="truncate font-display text-lg leading-none text-pine">{active?.name ?? "sunrise"}</p>
+        <Link to="/" className="flex min-w-0 items-center gap-2">
+          {logo ? <img src={logo} alt="" className="size-9 shrink-0 rounded-full object-cover" /> : null}
+          <span className="min-w-0">
+            <span className="block truncate text-xs font-semibold tracking-widest text-gold-deep uppercase">{brand}</span>
+            <span className="block truncate font-display text-lg leading-none text-pine">{active?.name ?? "Группа"}</span>
+          </span>
         </Link>
         <div className="flex items-center">
-          {isOwner ? (
-            <Link to="/owner" aria-label="Администратор" className="grid h-11 w-11 place-items-center text-pine">
+          {canAccess ? (
+            <Link to={isOwner ? "/owner" : "/lead"} aria-label="Доступ" className="grid h-11 w-11 place-items-center text-pine">
               <Shield className="size-5" />
             </Link>
           ) : null}
-          {active?.role === "curator" ? (
-            <Link to="/lead" aria-label="Кабинет куратора" className="grid h-11 w-11 place-items-center text-pine">
+          {active ? (
+            <Link to="/settings" aria-label="Настройки" className="grid h-11 w-11 place-items-center text-pine">
               <Settings className="size-5" />
             </Link>
           ) : null}
@@ -170,6 +188,35 @@ export function Shell({ children }: { children: ReactNode }) {
           </div>
         </div>
       ) : null}
+      {active && !joining ? <Welcome /> : null}
+      {room && active ? <MeetingRoom meetingId={room} onClose={() => setRoom(null)} /> : null}
     </div>
+    </RoomCtx.Provider>
   );
+}
+
+function useLook(look: Appearance | undefined) {
+  useEffect(() => {
+    const root = document.documentElement;
+    const theme = look?.theme ?? "light";
+    const accent = look?.accent ?? "pine";
+    const paper = look?.paper ?? "cream";
+    const textSize = look?.textSize ?? "normal";
+    const apply = () => {
+      let resolved = theme;
+      if (resolved === "auto") {
+        const scheme = (window.Telegram?.WebApp as { colorScheme?: string } | undefined)?.colorScheme;
+        if (scheme === "dark" || scheme === "light") resolved = scheme;
+        else resolved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      }
+      root.dataset.theme = resolved;
+      root.dataset.accent = accent;
+      root.dataset.paper = paper;
+      root.dataset.size = textSize;
+    };
+    apply();
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+  }, [look]);
 }

@@ -1,68 +1,40 @@
+import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { UserButton } from "@/lib/auth/gates";
-import { CopyButton, fieldClass } from "@/components/ui";
 import { Tree } from "@/components/tree";
+import { Btn, fieldClass, Field } from "@/components/ui";
 import { useGroup } from "@/components/group-context";
-import { hoursUntil, inviteLink, nextMeeting, stageLabel, formatWhen } from "@/lib/mm/format";
+import { useOpenMeeting } from "@/components/shell";
+import { daysPhrase, formatWhen, hoursUntil, nextMeeting, stageLabel, twoGisUrl } from "@/lib/mm/format";
 import { openExternal } from "@/lib/mm/telegram";
+import type { Commitment } from "@/lib/mm/types";
 
 export const Route = createFileRoute("/_app/")({ component: HomePage });
 
 function HomePage() {
-  const { state, pending, switchGroup, leaveGroup } = useGroup();
+  const { state, pending, switchGroup, createCommitment, setCommitment } = useGroup();
+  const openMeeting = useOpenMeeting();
   const active = state?.active;
+  const [body, setBody] = useState("");
+  const [goalId, setGoalId] = useState("");
+  const [whyFor, setWhyFor] = useState<number | null>(null);
+  const [why, setWhy] = useState("");
   if (!state || !active) return null;
 
-  const goalsDone = active.goals.filter((goal) => goal.status === "done").length;
-  const tasksDone = active.tasks.filter((task) => task.status === "done").length;
   const meeting = nextMeeting(active.meetings);
   const soon = meeting ? hoursUntil(meeting.startsAt) : null;
+  const canJoin = Boolean(meeting?.joinUrl) && soon != null && soon <= 0.2 && soon > -3;
+  const week = active.commitments.filter((item) => item.weekKey === active.weekKey && item.userId === state.me.userId);
+  const mineGoals = active.goals.filter((goal) => goal.ownerId === state.me.userId);
+  const hasGoal = mineGoals.length > 0;
+  const dressed = Math.max(active.progress, active.onboarded || hasGoal ? 8 : 0);
+  const place = meeting?.placeId ? active.places.find((item) => item.id === meeting.placeId) : null;
 
   return (
     <div className="space-y-4">
-      <article className="card overflow-hidden">
-        <Tree progress={active.progress} />
-        <div className="space-y-3 px-4 pt-2 pb-4">
-          <div className="flex items-end justify-between gap-3">
-            <div>
-              <p className="font-display text-5xl text-pine tabular-nums">{active.progress}%</p>
-              <p className="text-sm text-muted">{stageLabel(active.progress)}</p>
-            </div>
-            <p className="max-w-36 text-right text-xs text-muted">
-              {active.role === "curator" ? "Вы ведёте круг" : "Вы в круге"}
-            </p>
-          </div>
-          <p className="text-sm text-ink">Общий ход целей и парных заданий. Двигайте прогресс — ёлка одевается.</p>
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-2xl bg-cream px-2 py-3">
-              <p className="font-display text-xl text-pine tabular-nums">
-                {goalsDone}/{active.goals.length}
-              </p>
-              <p className="text-xs text-muted">цели</p>
-            </div>
-            <div className="rounded-2xl bg-cream px-2 py-3">
-              <p className="font-display text-xl text-pine tabular-nums">
-                {tasksDone}/{active.tasks.length}
-              </p>
-              <p className="text-xs text-muted">задания</p>
-            </div>
-            <div className="rounded-2xl bg-cream px-2 py-3">
-              <p className="font-display text-xl text-pine tabular-nums">{active.members.length}</p>
-              <p className="text-xs text-muted">в круге</p>
-            </div>
-          </div>
-        </div>
-      </article>
-
       {state.groups.length > 1 ? (
         <label className="block space-y-1.5">
           <span className="text-sm font-medium">Группа</span>
-          <select
-            className={fieldClass}
-            value={active.id}
-            disabled={pending}
-            onChange={(event) => void switchGroup(event.target.value)}
-          >
+          <select className={fieldClass} value={active.id} disabled={pending} onChange={(event) => void switchGroup(event.target.value)}>
             {state.groups.map((group) => (
               <option key={group.id} value={group.id}>
                 {group.name}
@@ -72,71 +44,211 @@ function HomePage() {
         </label>
       ) : null}
 
-      <Link to="/meetings" className="card block p-4 transition-transform duration-150 active:scale-[0.96]">
+      <article className="card space-y-3 p-4">
         <p className="text-xs font-semibold tracking-widest text-gold-deep uppercase">Ближайшая встреча</p>
         {meeting ? (
           <>
-            <p className="mt-1 font-display text-2xl text-pine">{meeting.title}</p>
-            <p className="text-sm text-ink">{formatWhen(meeting.startsAt)}</p>
-            {meeting.placeName ? <p className="text-sm text-muted">{meeting.placeName}</p> : null}
-            {soon != null && soon <= 36 && soon > -1 ? (
-              <p className="mt-2 inline-flex rounded-full bg-gold px-3 py-1 text-xs font-semibold text-pine-deep">скоро</p>
-            ) : null}
+            <h2 className="font-display text-2xl text-pine">{meeting.title}</h2>
+            <p className="text-sm text-ink">
+              {formatWhen(meeting.startsAt)} · {daysPhrase(meeting.startsAt)}
+            </p>
+            <p className="text-sm text-muted">
+              {meeting.format === "online" ? "Онлайн" : meeting.format === "mixed" ? "Смешанная" : "Офлайн"}
+              {meeting.placeName ? ` · ${meeting.placeName}` : ""}
+              {meeting.hotSeats.length ? ` · горячий стул: ${meeting.hotSeats.length}` : ""}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {place && meeting.format !== "online" ? (
+                <Btn tone="gold" onClick={() => openExternal(twoGisUrl(place))}>
+                  2ГИС
+                </Btn>
+              ) : null}
+              {meeting.joinUrl && meeting.format !== "offline" ? (
+                <Btn tone="gold" disabled={!canJoin} onClick={() => openExternal(meeting.joinUrl!)}>
+                  {canJoin ? "Подключиться" : "Ссылка за 10 минут"}
+                </Btn>
+              ) : null}
+              <Btn onClick={() => openMeeting(meeting.id)}>Открыть встречу</Btn>
+            </div>
           </>
         ) : (
-          <p className="mt-1 text-sm text-muted">
-            {active.role === "curator" ? "Пока не назначена. Поставьте время во встречах." : "Куратор ещё не назначил встречу."}
+          <p className="text-sm text-muted">
+            {active.role === "curator" ? "Поставьте встречу — круг живёт от даты к дате." : "Куратор ещё не назначил встречу."}
           </p>
         )}
-      </Link>
+      </article>
+
+      <section id="week" className="card space-y-3 p-4">
+        <h2 className="font-display text-2xl text-pine">Мои обязательства на неделю</h2>
+        {week.length === 0 ? <p className="text-sm text-muted">Пока пусто. Возьмите от одного до трёх.</p> : null}
+        <ul className="space-y-3">
+          {week.map((item) => (
+            <li key={item.id} className="rounded-2xl bg-cream p-3">
+              <p className="font-medium text-ink">{item.body}</p>
+              <p className="text-xs text-muted">{labelStatus(item)}</p>
+              {item.why ? <p className="text-sm text-muted">{item.why}</p> : null}
+              {item.status === "open" ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Btn disabled={pending} onClick={() => void setCommitment(active.id, item.id, "done")}>
+                    Сделал
+                  </Btn>
+                  <Btn tone="ghost" disabled={pending} onClick={() => setWhyFor(item.id)}>
+                    Не получилось
+                  </Btn>
+                </div>
+              ) : null}
+              {whyFor === item.id ? (
+                <form
+                  className="mt-2 flex gap-2"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void setCommitment(active.id, item.id, "missed", why).then((res) => {
+                      if (res.ok) {
+                        setWhyFor(null);
+                        setWhy("");
+                      }
+                    });
+                  }}
+                >
+                  <input value={why} onChange={(event) => setWhy(event.target.value)} className={fieldClass} placeholder="Коротко, почему" maxLength={180} required />
+                  <Btn type="submit" disabled={pending}>
+                    Ок
+                  </Btn>
+                </form>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+        {week.length < 3 ? (
+          <form
+            className="space-y-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void createCommitment({ groupId: active.id, body, goalId: goalId ? Number(goalId) : undefined }).then((res) => {
+                if (res.ok) setBody("");
+              });
+            }}
+          >
+            <Field label="Новое обязательство">
+              <input value={body} onChange={(event) => setBody(event.target.value)} className={fieldClass} maxLength={180} required />
+            </Field>
+            {mineGoals.length ? (
+              <Field label="Связать с целью, если хотите">
+                <select value={goalId} onChange={(event) => setGoalId(event.target.value)} className={fieldClass}>
+                  <option value="">Без цели</option>
+                  {mineGoals.map((goal) => (
+                    <option key={goal.id} value={goal.id}>
+                      {goal.title}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            ) : null}
+            <Btn type="submit" disabled={pending}>
+              Беру на неделю
+            </Btn>
+          </form>
+        ) : null}
+      </section>
+
+      <section className="card space-y-3 p-4">
+        <h2 className="font-display text-2xl text-pine">Кто уже отчитался</h2>
+        <ul className="flex gap-3 overflow-x-auto pb-1">
+          {active.members.map((member) => {
+            const person = active.people.find((item) => item.userId === member.userId);
+            const items = active.commitments.filter((item) => item.userId === member.userId && item.weekKey === active.weekKey);
+            const reported = items.length > 0 && items.every((item) => item.status !== "open");
+            const partial = items.some((item) => item.status !== "open");
+            return (
+              <li key={member.userId} className="w-16 shrink-0 text-center">
+                <Face name={member.displayName} photo={person?.photoUrl ?? null} mark={reported ? "да" : partial ? "…" : ""} />
+                <p className="mt-1 truncate text-xs text-muted">{member.displayName.split(" ")[0]}</p>
+              </li>
+            );
+          })}
+        </ul>
+        {active.members.length === 0 ? <p className="text-sm text-muted">В круге пока никого.</p> : null}
+      </section>
+
+      <article className="card overflow-hidden">
+        <Tree progress={dressed} />
+        <div className="space-y-3 px-4 pt-2 pb-4">
+          <div>
+            <p className="font-display text-5xl text-pine tabular-nums">{active.progress}%</p>
+            <p className="text-sm text-muted">
+              {active.progress === 0 ? "Первая игрушка за первую цель" : stageLabel(active.progress)}
+            </p>
+          </div>
+          <Gifts
+            hasGoal={hasGoal}
+            hasCommit={week.length > 0}
+            openCommit={week.some((item) => item.status === "open")}
+            solo={active.members.length < 2}
+            curator={active.role === "curator"}
+          />
+        </div>
+      </article>
 
       {active.chatUrl ? (
-        <button
-          type="button"
-          className="card flex min-h-14 w-full items-center justify-between px-4 text-left transition-transform active:scale-[0.96]"
-          onClick={() => openExternal(active.chatUrl!)}
-        >
+        <button type="button" className="card flex min-h-14 w-full items-center justify-between px-4 text-left" onClick={() => openExternal(active.chatUrl!)}>
           <span>
             <span className="block font-medium text-pine">Чат группы</span>
             <span className="text-sm text-muted">Основной разговор — там</span>
           </span>
           <span className="text-sm font-semibold text-gold-deep">Открыть</span>
         </button>
-      ) : active.role === "curator" ? (
-        <Link to="/lead" className="card block p-4 text-sm text-muted">
-          Прикрепите ссылку на Telegram-чат в кабинете, чтобы круг знал, где говорить.
-        </Link>
       ) : null}
-
-      {active.role === "curator" ? (
-        <section className="card space-y-3 p-4">
-          <p className="text-xs font-semibold tracking-widest text-gold-deep uppercase">Приглашение</p>
-          <p className="font-display text-3xl tracking-widest text-pine">{active.inviteCode}</p>
-          <div className="flex flex-wrap gap-2">
-            <CopyButton value={active.inviteCode} label="Код" />
-            <CopyButton value={inviteLink(active.inviteCode)} label="Ссылка" />
-          </div>
-        </section>
-      ) : null}
-
-      <section className="card space-y-2 p-4">
-        <p className="text-sm text-muted">Ваш ID для куратора</p>
-        <p className="font-display text-2xl tracking-widest text-pine">{state.me.friendCode}</p>
-        <CopyButton value={state.me.friendCode} label="Скопировать ID" />
-        <div className="account-slot pt-2">
-          <UserButton />
-        </div>
-        {active.role === "member" ? (
-          <button
-            type="button"
-            className="min-h-11 text-sm font-semibold text-gold-deep"
-            disabled={pending}
-            onClick={() => void leaveGroup(active.id)}
-          >
-            Выйти из группы
-          </button>
-        ) : null}
-      </section>
     </div>
+  );
+}
+
+function labelStatus(item: Commitment) {
+  if (item.status === "done") return "сделано";
+  if (item.status === "missed") return "не получилось";
+  return "в работе";
+}
+
+function Face({ name, photo, mark }: { name: string; photo: string | null; mark: string }) {
+  const letter = name.trim().slice(0, 1).toUpperCase() || "•";
+  return (
+    <span className="relative mx-auto grid size-12 place-items-center overflow-hidden rounded-full bg-pine-soft text-sm font-semibold text-pine">
+      {photo ? <img src={photo} alt="" className="size-full object-cover" /> : letter}
+      {mark ? (
+        <span className="absolute -right-0.5 -bottom-0.5 grid size-5 place-items-center rounded-full bg-gold text-[10px] font-bold text-pine-deep">{mark}</span>
+      ) : null}
+    </span>
+  );
+}
+
+function Gifts({
+  hasGoal,
+  hasCommit,
+  openCommit,
+  solo,
+  curator,
+}: {
+  hasGoal: boolean;
+  hasCommit: boolean;
+  openCommit: boolean;
+  solo: boolean;
+  curator: boolean;
+}) {
+  const items: { to: "/" | "/goals" | "/circle"; hash?: string; label: string }[] = [
+    !hasGoal ? { to: "/goals", label: "Поставь первую цель" } : null,
+    !hasCommit ? { to: "/", hash: "week", label: "Возьми обязательство на неделю" } : null,
+    openCommit ? { to: "/", hash: "week", label: "Отметь, что сделал" } : null,
+    solo && curator ? { to: "/circle", label: "Пригласи участника" } : null,
+  ].filter((item): item is { to: "/" | "/goals" | "/circle"; hash?: string; label: string } => Boolean(item));
+  if (!items.length) return <p className="text-sm text-muted">Ближайшие подарки уже на ветках.</p>;
+  return (
+    <ul className="space-y-2">
+      {items.map((item) => (
+        <li key={item.label}>
+          <Link to={item.to} hash={item.hash} className="flex min-h-11 items-center rounded-2xl bg-cream px-3 text-sm font-medium text-pine">
+            {item.label}
+          </Link>
+        </li>
+      ))}
+    </ul>
   );
 }

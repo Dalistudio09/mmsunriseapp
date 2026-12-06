@@ -7,6 +7,7 @@ import { shortTitle, type DirectionKind } from "@/lib/mm/directions";
 import { deadlineLate, formatDay } from "@/lib/mm/format";
 import { tap } from "@/lib/mm/telegram";
 import type { Direction, Goal } from "@/lib/mm/types";
+import { PairTasks } from "./tasks";
 
 export const Route = createFileRoute("/_app/goals")({ component: GoalsPage });
 
@@ -80,11 +81,32 @@ function GoalsPage() {
   const { state, pending, setDirections, createGoal, setGoalProgress, deleteGoal } = useGroup();
   const active = state?.active;
   const [editing, setEditing] = useState(false);
+  const [tab, setTab] = useState<"goals" | "pairs">("goals");
   if (!state || !active) return null;
 
   const mine = active.directions.filter((direction) => direction.userId === state.me.userId);
   const board = buildBuckets(active.directions, active.goals, state.me.userId);
   const showPicker = mine.length === 0 || editing;
+  const tabs = (
+    <div className="grid grid-cols-2 gap-2">
+      <button type="button" className={`min-h-11 rounded-2xl text-sm font-semibold ${tab === "goals" ? "bg-pine text-cream" : "border border-line bg-paper text-ink"}`} onClick={() => setTab("goals")}>
+        Цели
+      </button>
+      <button type="button" className={`min-h-11 rounded-2xl text-sm font-semibold ${tab === "pairs" ? "bg-pine text-cream" : "border border-line bg-paper text-ink"}`} onClick={() => setTab("pairs")}>
+        Парные задания
+      </button>
+    </div>
+  );
+
+  if (tab === "pairs") {
+    return (
+      <div className="space-y-4">
+        <h1 className="font-display text-3xl text-pine">Цели</h1>
+        {tabs}
+        <PairTasks nested />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-5">
@@ -96,6 +118,7 @@ function GoalsPage() {
             : "Сначала 1–3 направления. Потом в каждом — свои цели."}
         </p>
       </div>
+      {tabs}
 
       {showPicker ? (
         <DirectionPicker

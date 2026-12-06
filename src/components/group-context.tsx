@@ -3,6 +3,10 @@ import { useCurrentUser } from "@/lib/auth/use-current-user";
 import {
   addByFriendCode,
   addComment,
+  addCustomBadge,
+  addSeatNote,
+  addWin,
+  createCommitment,
   createGoal,
   createGroup,
   createMeeting,
@@ -13,23 +17,35 @@ import {
   deleteMeeting,
   deletePlace,
   deleteTask,
+  finishOnboarding,
   getState,
   joinGroup,
   leaveGroup,
+  logBreath,
+  markBook,
   markNotificationsRead,
   ownerDeleteGroup,
   ownerRemoveMember,
+  reactWin,
   removeMember,
+  saveAppearance,
+  saveBook,
+  setCommitment,
+  setCommunity,
   setCuratorAccess,
   setDirections,
   setGoalProgress,
+  setHelpNeed,
+  setHotSeats,
   setIntegrations,
   setPersonBlocked,
+  setPresence,
+  setReminders,
   setTaskDone,
   switchGroup,
   toggleReaction,
 } from "@/lib/mm/api";
-import { telegramUserId } from "@/lib/mm/telegram";
+import { telegramPhotoUrl, telegramUserId } from "@/lib/mm/telegram";
 import type { ActionResult, DirectionKind, GroupState, ReactionKind } from "@/lib/mm/types";
 
 type Ctx = {
@@ -98,9 +114,30 @@ type Ctx = {
     startsAt: string;
     placeId: string;
     notes: string;
+    format?: "offline" | "online" | "mixed";
+    joinUrl?: string;
+    repeat?: "once" | "weekly" | "biweekly";
+    seatMinutes?: number;
+    hotSeats?: string[];
   }) => Promise<ActionResult>;
   deleteMeeting: (groupId: string, meetingId: number) => Promise<ActionResult>;
   markRead: (groupId: string) => Promise<ActionResult>;
+  createCommitment: (input: { groupId: string; body: string; goalId?: number; week?: "next" }) => Promise<ActionResult>;
+  setCommitment: (groupId: string, commitmentId: number, status: "open" | "done" | "missed", why?: string) => Promise<ActionResult>;
+  setPresence: (groupId: string, meetingId: number, userId: string, present: boolean) => Promise<ActionResult>;
+  addSeatNote: (input: { groupId: string; meetingId: number; userId: string; body: string }) => Promise<ActionResult>;
+  setHotSeats: (input: { groupId: string; meetingId: number; userIds: string[]; seatMinutes?: number }) => Promise<ActionResult>;
+  saveAppearance: (input: { theme: string; accent: string; paper: string; textSize: string }) => Promise<ActionResult>;
+  setHelpNeed: (body: string) => Promise<ActionResult>;
+  markBook: (bookId: string, status: "none" | "want" | "read") => Promise<ActionResult>;
+  addWin: (groupId: string, body: string) => Promise<ActionResult>;
+  reactWin: (groupId: string, winId: number) => Promise<ActionResult>;
+  addCustomBadge: (input: { groupId: string; title: string; hint: string; condition: string }) => Promise<ActionResult>;
+  setCommunity: (input: { groupId: string; name: string; logoUrl: string }) => Promise<ActionResult>;
+  finishOnboarding: () => Promise<ActionResult>;
+  logBreath: (meditationId: string) => Promise<ActionResult>;
+  setReminders: (groupId: string, enabled: boolean) => Promise<ActionResult>;
+  saveBook: (input: { title: string; author: string; about: string; category: string }) => Promise<ActionResult>;
 };
 
 const GroupCtx = createContext<Ctx | null>(null);
@@ -127,7 +164,7 @@ export function GroupProvider({ children }: { children: ReactNode }) {
     if (!user?.id) return;
     let dead = false;
     if (!stateRef.current) setLoading(true);
-    getState({ data: { displayName: hint, telegramId: telegramUserId() } })
+    getState({ data: { displayName: hint, telegramId: telegramUserId(), photoUrl: telegramPhotoUrl() } })
       .then((res) => {
         if (dead) return;
         if (res.ok) {
@@ -221,6 +258,24 @@ export function GroupProvider({ children }: { children: ReactNode }) {
       createMeeting: (input) => commit(() => createMeeting({ data: input })),
       deleteMeeting: (groupId, meetingId) => commit(() => deleteMeeting({ data: { groupId, meetingId } })),
       markRead: (groupId) => commit(() => markNotificationsRead({ data: { groupId } })),
+      createCommitment: (input) => commit(() => createCommitment({ data: input })),
+      setCommitment: (groupId, commitmentId, status, why) =>
+        commit(() => setCommitment({ data: { groupId, commitmentId, status, why: why ?? "" } })),
+      setPresence: (groupId, meetingId, userId, present) =>
+        commit(() => setPresence({ data: { groupId, meetingId, userId, present } })),
+      addSeatNote: (input) => commit(() => addSeatNote({ data: input })),
+      setHotSeats: (input) => commit(() => setHotSeats({ data: input })),
+      saveAppearance: (input) => commit(() => saveAppearance({ data: input })),
+      setHelpNeed: (body) => commit(() => setHelpNeed({ data: { body } })),
+      markBook: (bookId, status) => commit(() => markBook({ data: { bookId, status } })),
+      addWin: (groupId, body) => commit(() => addWin({ data: { groupId, body } })),
+      reactWin: (groupId, winId) => commit(() => reactWin({ data: { groupId, winId } })),
+      addCustomBadge: (input) => commit(() => addCustomBadge({ data: input })),
+      setCommunity: (input) => commit(() => setCommunity({ data: input })),
+      finishOnboarding: () => commit(() => finishOnboarding({ data: {} })),
+      logBreath: (meditationId) => commit(() => logBreath({ data: { meditationId } })),
+      setReminders: (groupId, enabled) => commit(() => setReminders({ data: { groupId, enabled } })),
+      saveBook: (input) => commit(() => saveBook({ data: input })),
     }),
     [state, loading, pending, error, notice, commit, hint],
   );

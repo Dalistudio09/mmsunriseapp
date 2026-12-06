@@ -170,7 +170,7 @@ async function createPgliteSql(): Promise<Sql> {
   // auth schema under migrations/auth/ stays out. Runs once per module instance
   // — so an HMR reload after adding a migration file applies it live — with
   // passes serialized on a global chain so concurrent callers never
-  // double-apply. A newly added migrations/*.sql file is included when this module reloads (telegram owner).
+  // double-apply. A newly added migrations/*.sql file is included when this module reloads (cycle 0006).
   const migrate = async (): Promise<void> => {
     const migrations = import.meta.glob("/migrations/*.sql", {
       query: "?raw",

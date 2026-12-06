@@ -27,7 +27,7 @@ export function stageLabel(progress: number): string {
   if (progress >= 50) return "Гирлянда легла на ветки";
   if (progress >= 30) return "Появилась мишура";
   if (progress >= 8) return "Первые игрушки";
-  return "Пока голая ёлка";
+  return "Первая игрушка за первую цель";
 }
 
 export function nextMeeting(meetings: Meeting[]): Meeting | null {
@@ -38,8 +38,31 @@ export function nextMeeting(meetings: Meeting[]): Meeting | null {
   return upcoming[0] ?? null;
 }
 
+export function daysPhrase(iso: string): string {
+  const ms = new Date(iso).getTime() - Date.now();
+  if (!Number.isFinite(ms)) return "";
+  const days = Math.ceil(ms / 86400000);
+  if (days <= 0) return "сегодня";
+  if (days === 1) return "завтра";
+  const mod10 = days % 10;
+  const mod100 = days % 100;
+  const word = mod10 === 1 && mod100 !== 11 ? "день" : mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14) ? "дня" : "дней";
+  return `через ${days} ${word}`;
+}
+
 export function hoursUntil(iso: string): number {
   return (new Date(iso).getTime() - Date.now()) / 36e5;
+}
+
+export function daysUntil(iso: string): number {
+  return Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000);
+}
+
+export function daysLabel(iso: string): string {
+  const days = daysUntil(iso);
+  if (days <= 0) return "сегодня";
+  if (days === 1) return "завтра";
+  return `через ${days} дн.`;
 }
 
 export function twoGisUrl(place: Pick<Place, "name" | "address" | "lat" | "lng">): string {
