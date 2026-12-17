@@ -18,12 +18,14 @@ import { Route as AppGoalsRouteImport } from './routes/_app/goals'
 import { Route as AppLeadRouteImport } from './routes/_app/lead'
 import { Route as AppMeetingsRouteImport } from './routes/_app/meetings'
 import { Route as AppOwnerRouteImport } from './routes/_app/owner'
+import { Route as AppRatingRouteImport } from './routes/_app/rating'
 import { Route as AppRulesRouteImport } from './routes/_app/rules'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTasksRouteImport } from './routes/_app/tasks'
 import { Route as ApiTelegramRouteImport } from './routes/api/telegram'
 import { Route as AppJoinCodeRouteImport } from './routes/_app/join/$code'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiCronRemindersRouteImport } from './routes/api/cron/reminders'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -69,6 +71,11 @@ const AppOwnerRoute = AppOwnerRouteImport.update({
   path: '/owner',
   getParentRoute: () => AppRoute,
 } as any)
+const AppRatingRoute = AppRatingRouteImport.update({
+  id: '/rating',
+  path: '/rating',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppRulesRoute = AppRulesRouteImport.update({
   id: '/rules',
   path: '/rules',
@@ -99,6 +106,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCronRemindersRoute = ApiCronRemindersRouteImport.update({
+  id: '/api/cron/reminders',
+  path: '/api/cron/reminders',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -109,12 +121,14 @@ export interface FileRoutesByFullPath {
   '/lead': typeof AppLeadRoute
   '/meetings': typeof AppMeetingsRoute
   '/owner': typeof AppOwnerRoute
+  '/rating': typeof AppRatingRoute
   '/rules': typeof AppRulesRoute
   '/settings': typeof AppSettingsRoute
   '/tasks': typeof AppTasksRoute
   '/api/telegram': typeof ApiTelegramRoute
   '/join/$code': typeof AppJoinCodeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/reminders': typeof ApiCronRemindersRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -124,6 +138,7 @@ export interface FileRoutesByTo {
   '/lead': typeof AppLeadRoute
   '/meetings': typeof AppMeetingsRoute
   '/owner': typeof AppOwnerRoute
+  '/rating': typeof AppRatingRoute
   '/rules': typeof AppRulesRoute
   '/settings': typeof AppSettingsRoute
   '/tasks': typeof AppTasksRoute
@@ -131,6 +146,7 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/join/$code': typeof AppJoinCodeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/reminders': typeof ApiCronRemindersRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -142,6 +158,7 @@ export interface FileRoutesById {
   '/_app/lead': typeof AppLeadRoute
   '/_app/meetings': typeof AppMeetingsRoute
   '/_app/owner': typeof AppOwnerRoute
+  '/_app/rating': typeof AppRatingRoute
   '/_app/rules': typeof AppRulesRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/tasks': typeof AppTasksRoute
@@ -149,6 +166,7 @@ export interface FileRoutesById {
   '/_app/': typeof AppIndexRoute
   '/_app/join/$code': typeof AppJoinCodeRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/cron/reminders': typeof ApiCronRemindersRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -161,12 +179,14 @@ export interface FileRouteTypes {
     | '/lead'
     | '/meetings'
     | '/owner'
+    | '/rating'
     | '/rules'
     | '/settings'
     | '/tasks'
     | '/api/telegram'
     | '/join/$code'
     | '/api/auth/$'
+    | '/api/cron/reminders'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -176,6 +196,7 @@ export interface FileRouteTypes {
     | '/lead'
     | '/meetings'
     | '/owner'
+    | '/rating'
     | '/rules'
     | '/settings'
     | '/tasks'
@@ -183,6 +204,7 @@ export interface FileRouteTypes {
     | '/'
     | '/join/$code'
     | '/api/auth/$'
+    | '/api/cron/reminders'
   id:
     | '__root__'
     | '/_app'
@@ -193,6 +215,7 @@ export interface FileRouteTypes {
     | '/_app/lead'
     | '/_app/meetings'
     | '/_app/owner'
+    | '/_app/rating'
     | '/_app/rules'
     | '/_app/settings'
     | '/_app/tasks'
@@ -200,6 +223,7 @@ export interface FileRouteTypes {
     | '/_app/'
     | '/_app/join/$code'
     | '/api/auth/$'
+    | '/api/cron/reminders'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -207,6 +231,7 @@ export interface RootRouteChildren {
   LoginRoute: typeof LoginRoute
   ApiTelegramRoute: typeof ApiTelegramRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiCronRemindersRoute: typeof ApiCronRemindersRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -274,6 +299,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOwnerRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/rating': {
+      id: '/_app/rating'
+      path: '/rating'
+      fullPath: '/rating'
+      preLoaderRoute: typeof AppRatingRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/rules': {
       id: '/_app/rules'
       path: '/rules'
@@ -316,6 +348,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/cron/reminders': {
+      id: '/api/cron/reminders'
+      path: '/api/cron/reminders'
+      fullPath: '/api/cron/reminders'
+      preLoaderRoute: typeof ApiCronRemindersRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -326,6 +365,7 @@ interface AppRouteChildren {
   AppLeadRoute: typeof AppLeadRoute
   AppMeetingsRoute: typeof AppMeetingsRoute
   AppOwnerRoute: typeof AppOwnerRoute
+  AppRatingRoute: typeof AppRatingRoute
   AppRulesRoute: typeof AppRulesRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppTasksRoute: typeof AppTasksRoute
@@ -340,6 +380,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLeadRoute: AppLeadRoute,
   AppMeetingsRoute: AppMeetingsRoute,
   AppOwnerRoute: AppOwnerRoute,
+  AppRatingRoute: AppRatingRoute,
   AppRulesRoute: AppRulesRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppTasksRoute: AppTasksRoute,
@@ -354,6 +395,7 @@ const rootRouteChildren: RootRouteChildren = {
   LoginRoute: LoginRoute,
   ApiTelegramRoute: ApiTelegramRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiCronRemindersRoute: ApiCronRemindersRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

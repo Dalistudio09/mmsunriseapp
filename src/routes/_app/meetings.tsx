@@ -138,7 +138,7 @@ function MeetingsPage() {
               {meeting.joinUrl && meeting.format !== "offline" ? (
                 <Btn
                   tone="gold"
-                  disabled={!(hoursUntil(meeting.startsAt) <= 0.2 && hoursUntil(meeting.startsAt) > -3)}
+                  disabled={!(hoursUntil(meeting.startsAt) <= 10 / 60 && hoursUntil(meeting.startsAt) > -3)}
                   onClick={() => openExternal(meeting.joinUrl!)}
                 >
                   Подключиться

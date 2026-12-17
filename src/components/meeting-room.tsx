@@ -4,9 +4,9 @@ import { BreathSession } from "@/components/breath";
 import { Btn, fieldClass } from "@/components/ui";
 import { MEDITATIONS } from "@/lib/mm/meditations";
 import { formatWhen, twoGisUrl } from "@/lib/mm/format";
-import { openExternal } from "@/lib/mm/telegram";
+import { openExternal, telegramMain } from "@/lib/mm/telegram";
 
-const STEPS = ["Разогрев", "Отчёты", "Горячий стул", "Новые обязательства"] as const;
+const STEPS = ["Разогрев", "Отчёты", "Горячий стул", "План"] as const;
 const WARMUP = MEDITATIONS.find((item) => item.id === "call") ?? MEDITATIONS[0]!;
 
 export function MeetingRoom({ meetingId, onClose }: { meetingId: number; onClose: () => void }) {
@@ -29,6 +29,13 @@ export function MeetingRoom({ meetingId, onClose }: { meetingId: number; onClose
     const timer = window.setInterval(() => setLeft((value) => (value > 0 ? value - 1 : 0)), 1000);
     return () => window.clearInterval(timer);
   }, [running]);
+
+  useEffect(() => {
+    return telegramMain(step < 3 ? "Дальше" : "Закрыть", () => {
+      if (step < 3) setStep((value) => value + 1);
+      else onClose();
+    });
+  }, [step, onClose]);
 
   if (!active || !group.state) return null;
   if (!meeting) {
@@ -251,8 +258,8 @@ export function MeetingRoom({ meetingId, onClose }: { meetingId: number; onClose
 
         {step === 3 ? (
           <section className="card space-y-3 p-4">
-            <h2 className="font-display text-xl text-pine">На следующую неделю</h2>
-            <p className="text-sm text-muted">Одно-три обязательства. Они появятся на доме после смены недели.</p>
+            <h2 className="font-display text-xl text-pine">План на следующую неделю</h2>
+            <p className="text-sm text-muted">От одного до трёх пунктов. Они появятся в плане после смены недели.</p>
             <textarea value={promise} onChange={(event) => setPromise(event.target.value)} className={`${fieldClass} min-h-20`} maxLength={180} />
             <Btn
               disabled={group.pending || promise.trim().length < 2 || nextMine.length >= 3}

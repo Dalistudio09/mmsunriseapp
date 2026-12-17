@@ -43,6 +43,7 @@ export type Task = {
   description: string | null;
   assigneeA: string;
   assigneeB: string;
+  kind: "solo" | "pair";
   assigneeAName: string;
   assigneeBName: string;
   status: "open" | "done";
@@ -84,11 +85,15 @@ export type AppNotification = {
   read: boolean;
 };
 
+export type CuratorKind = "offline" | "online" | "both";
+
 export type Member = {
   userId: string;
   displayName: string;
   role: Role;
   friendCode: string;
+  curatorKind: CuratorKind | null;
+  excluded: boolean;
 };
 
 export type Direction = {
@@ -216,6 +221,13 @@ export type ActiveGroup = {
   seatNotes: SeatNote[];
   onboarded: boolean;
   appearance: Appearance;
+  curatorKind: "offline" | "online" | "both" | null;
+  rating: { userId: string; displayName: string; points: number; rank: number; excluded: boolean }[];
+  fines: { id: number; userId: string; displayName: string; amountKzt: number; status: "unpaid" | "paid"; kind: string }[];
+  exclusions: { id: number; userId: string; displayName: string; reason: string; status: string; weekKey: string | null }[];
+  giftFund: number;
+  myReport: string | null;
+  hotSlots: { id: number; userId: string; startsAt: string; problem: string | null; tried: string | null; desired: string | null; status: string }[];
 };
 
 export type OwnerPulse = {
