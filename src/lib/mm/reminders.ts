@@ -58,8 +58,8 @@ export async function runReminders(now = new Date()): Promise<{ sent: number; sk
       join profiles p on p.user_id = m.user_id
       where m.group_id = ${group.id} and m.excluded_at is null
     `;
-    const planDue = clock.weekday === 1 && clock.hour >= 12 && clock.hour < 20;
-    const reportDue = clock.weekday === 6 && clock.hour >= 9 && clock.hour < 20;
+    const planDue = clock.weekday === 1 && clock.hour < 20;
+    const reportDue = clock.weekday === 6 && clock.hour < 21;
     for (const person of people) {
       if (!person.telegram_id || !started.has(person.telegram_id)) continue;
       if (planDue) {
@@ -89,7 +89,7 @@ export async function runReminders(now = new Date()): Promise<{ sent: number; sk
     for (const meeting of meetings) {
       const starts = meeting.starts_at instanceof Date ? meeting.starts_at : new Date(String(meeting.starts_at));
       const hours = (starts.getTime() - now.getTime()) / 36e5;
-      const kind = hours >= 23 && hours <= 25 ? "eve" : hours >= 0.8 && hours <= 1.2 ? "hour" : "";
+      const kind = hours >= 12 && hours <= 30 ? "eve" : hours >= 0.8 && hours <= 1.2 ? "hour" : "";
       if (!kind) continue;
       const text =
         kind === "eve"
