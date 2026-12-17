@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useGroup } from "@/components/group-context";
+import { RulesText } from "@/components/rules-text";
 import { Btn, CopyButton, fieldClass } from "@/components/ui";
 import { DIRECTION_LABELS, type DirectionKind } from "@/lib/mm/directions";
 import { inviteLink } from "@/lib/mm/format";
@@ -33,16 +34,14 @@ export function Welcome() {
         <div className="h-1.5 overflow-hidden rounded-full bg-line">
           <div className="h-full bg-pine" style={{ width: `${((step + 1) / steps.length) * 100}%` }} />
         </div>
-        {curator ? (
-          step === 0 ? (
-            <section className="space-y-3">
-              <h1 className="font-display text-4xl text-pine">Вы ведёте круг</h1>
-              <p className="text-sm text-ink">Назначьте встречу, позовите 4–8 человек и держите неделю: обязательства, отчёт, горячий стул, новые обещания.</p>
-            </section>
-          ) : step === 1 ? (
+        {step === 0 ? (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <RulesText />
+          </div>
+        ) : curator ? (
+          step === 1 ? (
             <section className="space-y-3">
               <h1 className="font-display text-4xl text-pine">Поставьте встречу</h1>
-              <p className="text-sm text-ink">Раз в неделю, один день и время. Формат — офлайн, онлайн или смешанный. Это можно сделать во вкладке «Встречи».</p>
             </section>
           ) : (
             <section className="space-y-3">
@@ -51,11 +50,6 @@ export function Welcome() {
               <CopyButton value={inviteLink(active.inviteCode)} label="Ссылка в Telegram" />
             </section>
           )
-        ) : step === 0 ? (
-          <section className="space-y-3">
-            <h1 className="font-display text-4xl text-pine">Что такое мастермайнд</h1>
-            <p className="text-sm text-ink">На неделю берёте 1–3 обязательства. В середине недели — напоминание. На встрече честно говорите, что вышло, один-два человека садятся на горячий стул, и круг берёт новые обещания.</p>
-          </section>
         ) : step === 1 ? (
           <section className="space-y-3">
             <h1 className="font-display text-4xl text-pine">1–3 направления</h1>

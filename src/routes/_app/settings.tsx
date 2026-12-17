@@ -40,6 +40,9 @@ function SettingsPage() {
         <h1 className="font-display text-3xl text-pine">Настройки</h1>
         <p className="mt-1 text-sm text-muted">Оформление хранится за вашим аккаунтом и сразу меняет все экраны.</p>
       </div>
+      <Link to="/rules" className="card block p-4 font-display text-xl text-pine">
+        Правила мастермайнда
+      </Link>
       <section className="card space-y-3 p-4">
         <h2 className="font-display text-xl text-pine">Оформление</h2>
         <Choice

@@ -76,9 +76,10 @@ export function Shell({ children }: { children: ReactNode }) {
 
   const joining = path.startsWith("/join");
   const ownerRoute = path.startsWith("/owner");
+  const rulesRoute = path.startsWith("/rules");
   const active = state.active;
   const isOwner = state.me.platformRole === "owner";
-  const showApp = Boolean(active) || joining || (ownerRoute && isOwner);
+  const showApp = Boolean(active) || joining || rulesRoute || (ownerRoute && isOwner);
   const brand = active?.communityName || "Mastermind";
   const logo = active?.logoUrl?.startsWith("https://") ? active.logoUrl : null;
   const canAccess = isOwner || active?.role === "curator";
@@ -95,6 +96,9 @@ export function Shell({ children }: { children: ReactNode }) {
           </span>
         </Link>
         <div className="flex items-center">
+          <Link to="/rules" className="grid h-11 place-items-center px-2 text-xs font-semibold text-pine">
+            Правила
+          </Link>
           {canAccess ? (
             <Link to={isOwner ? "/owner" : "/lead"} aria-label="Доступ" className="grid h-11 w-11 place-items-center text-pine">
               <Shield className="size-5" />

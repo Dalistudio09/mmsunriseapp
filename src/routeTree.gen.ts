@@ -18,6 +18,7 @@ import { Route as AppGoalsRouteImport } from './routes/_app/goals'
 import { Route as AppLeadRouteImport } from './routes/_app/lead'
 import { Route as AppMeetingsRouteImport } from './routes/_app/meetings'
 import { Route as AppOwnerRouteImport } from './routes/_app/owner'
+import { Route as AppRulesRouteImport } from './routes/_app/rules'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTasksRouteImport } from './routes/_app/tasks'
 import { Route as ApiTelegramRouteImport } from './routes/api/telegram'
@@ -68,6 +69,11 @@ const AppOwnerRoute = AppOwnerRouteImport.update({
   path: '/owner',
   getParentRoute: () => AppRoute,
 } as any)
+const AppRulesRoute = AppRulesRouteImport.update({
+  id: '/rules',
+  path: '/rules',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsRoute = AppSettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -103,6 +109,7 @@ export interface FileRoutesByFullPath {
   '/lead': typeof AppLeadRoute
   '/meetings': typeof AppMeetingsRoute
   '/owner': typeof AppOwnerRoute
+  '/rules': typeof AppRulesRoute
   '/settings': typeof AppSettingsRoute
   '/tasks': typeof AppTasksRoute
   '/api/telegram': typeof ApiTelegramRoute
@@ -117,6 +124,7 @@ export interface FileRoutesByTo {
   '/lead': typeof AppLeadRoute
   '/meetings': typeof AppMeetingsRoute
   '/owner': typeof AppOwnerRoute
+  '/rules': typeof AppRulesRoute
   '/settings': typeof AppSettingsRoute
   '/tasks': typeof AppTasksRoute
   '/api/telegram': typeof ApiTelegramRoute
@@ -134,6 +142,7 @@ export interface FileRoutesById {
   '/_app/lead': typeof AppLeadRoute
   '/_app/meetings': typeof AppMeetingsRoute
   '/_app/owner': typeof AppOwnerRoute
+  '/_app/rules': typeof AppRulesRoute
   '/_app/settings': typeof AppSettingsRoute
   '/_app/tasks': typeof AppTasksRoute
   '/api/telegram': typeof ApiTelegramRoute
@@ -152,6 +161,7 @@ export interface FileRouteTypes {
     | '/lead'
     | '/meetings'
     | '/owner'
+    | '/rules'
     | '/settings'
     | '/tasks'
     | '/api/telegram'
@@ -166,6 +176,7 @@ export interface FileRouteTypes {
     | '/lead'
     | '/meetings'
     | '/owner'
+    | '/rules'
     | '/settings'
     | '/tasks'
     | '/api/telegram'
@@ -182,6 +193,7 @@ export interface FileRouteTypes {
     | '/_app/lead'
     | '/_app/meetings'
     | '/_app/owner'
+    | '/_app/rules'
     | '/_app/settings'
     | '/_app/tasks'
     | '/api/telegram'
@@ -262,6 +274,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppOwnerRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/rules': {
+      id: '/_app/rules'
+      path: '/rules'
+      fullPath: '/rules'
+      preLoaderRoute: typeof AppRulesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings': {
       id: '/_app/settings'
       path: '/settings'
@@ -307,6 +326,7 @@ interface AppRouteChildren {
   AppLeadRoute: typeof AppLeadRoute
   AppMeetingsRoute: typeof AppMeetingsRoute
   AppOwnerRoute: typeof AppOwnerRoute
+  AppRulesRoute: typeof AppRulesRoute
   AppSettingsRoute: typeof AppSettingsRoute
   AppTasksRoute: typeof AppTasksRoute
   AppIndexRoute: typeof AppIndexRoute
@@ -320,6 +340,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLeadRoute: AppLeadRoute,
   AppMeetingsRoute: AppMeetingsRoute,
   AppOwnerRoute: AppOwnerRoute,
+  AppRulesRoute: AppRulesRoute,
   AppSettingsRoute: AppSettingsRoute,
   AppTasksRoute: AppTasksRoute,
   AppIndexRoute: AppIndexRoute,
