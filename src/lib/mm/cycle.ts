@@ -1,4 +1,7 @@
 import type { Sql } from "@/lib/db";
+import { weekKey } from "./time";
+
+export { weekKey };
 import type {
   Appearance,
   BadgeCard,
@@ -8,13 +11,6 @@ import type {
   SeatNote,
   WinPost,
 } from "./types";
-
-export function weekKey(from = new Date(), shiftWeeks = 0): string {
-  const date = new Date(from);
-  const day = date.getUTCDay() || 7;
-  date.setUTCDate(date.getUTCDate() - day + 1 + shiftWeeks * 7);
-  return date.toISOString().slice(0, 10);
-}
 
 const FALLBACK_QUOTE = { body: "Одна ясная цель на неделю лучше десяти туманных.", author: "Круг" };
 
@@ -141,10 +137,26 @@ export async function loadCycle(sql: Sql, groupId: string, userId: string) {
 
   const earned = new Set(earnedRows.map((row) => row.badge_id));
   const doneCommits = commitments.filter((item) => item.userId === userId && item.status === "done").length;
-  const missed = commitments.filter((item) => item.userId === userId && item.status === "missed").length;
   const weekMine = commitments.filter((item) => item.userId === userId && item.weekKey === week);
   const clean = weekMine.length > 0 && weekMine.every((item) => item.status === "done");
   const meetingsAttended = presenceRows.filter((row) => row.user_id === userId).length;
+  const streakRows = await sql<{ id: number; user_id: string | null }>`
+    select mt.id, pr.user_id
+    from meetings mt
+    left join presence pr on pr.meeting_id = mt.id and pr.user_id = ${userId} and pr.present = true
+    where mt.group_id = ${groupId} and mt.starts_at <= now()
+    order by mt.starts_at asc, mt.id asc
+  `;
+  let streak = 0;
+  let bestStreak = 0;
+  for (const row of streakRows) {
+    if (row.user_id) {
+      streak += 1;
+      if (streak > bestStreak) bestStreak = streak;
+    } else {
+      streak = 0;
+    }
+  }
   const hotSeats = 0;
   const mentor = noteRows.some((row) => row.author_id === userId && row.user_id !== userId);
   const booksRead = books.filter((book) => book.status === "read").length;
@@ -153,8 +165,8 @@ export async function loadCycle(sql: Sql, groupId: string, userId: string) {
   const flags: Record<string, boolean> = {
     first_goal: false,
     first_done: doneCommits > 0,
-    clean_week: clean && missed === 0,
-    five_meetings: meetingsAttended >= 5,
+    clean_week: clean,
+    five_meetings: bestStreak >= 5,
     ten_done: doneCommits >= 10,
     hot_seat: hotSeats > 0,
     mentor,

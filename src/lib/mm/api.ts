@@ -22,6 +22,9 @@ import type {
 } from "./types";
 import { canonicalLabel, isDirectionKind, type DirectionKind } from "./directions";
 import { badgesFrom, loadCycle, weekKey } from "./cycle";
+import { awardTask, grantTimely, loadBoard, voidTaskAward } from "./rating";
+import { OWNER_TELEGRAM_ID, platformBotToken, verifyInitData } from "./telegram-auth";
+import { sevenSundays } from "./time";
 
 const KINDS: ReactionKind[] = ["warm", "bravo", "spark", "together"];
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -130,9 +133,36 @@ async function freshFriend(sql: Sql): Promise<string> {
   return randomCode(8);
 }
 
-async function memberOf(sql: Sql, groupId: string, userId: string) {
-  const rows = await sql<{ role: string; display_name: string; platform_role: string | null; blocked: boolean | null }>`
-    select m.role, m.display_name, p.platform_role, p.blocked
+type Membership = {
+  role: Role;
+  displayName: string;
+  kind: "offline" | "online" | "both" | null;
+  excluded: boolean;
+};
+
+function asKind(value: string | null | undefined): Membership["kind"] {
+  if (value === "offline" || value === "online" || value === "both") return value;
+  return null;
+}
+
+function canMeetings(me: Membership): boolean {
+  return me.role === "curator" && !me.excluded && (me.kind === "offline" || me.kind === "both" || me.kind == null);
+}
+
+function canOnline(me: Membership): boolean {
+  return me.role === "curator" && !me.excluded && (me.kind === "online" || me.kind === "both" || me.kind == null);
+}
+
+async function memberOf(sql: Sql, groupId: string, userId: string): Promise<Membership | null> {
+  const rows = await sql<{
+    role: string;
+    display_name: string;
+    platform_role: string | null;
+    blocked: boolean | null;
+    curator_kind: string | null;
+    excluded_at: unknown;
+  }>`
+    select m.role, m.display_name, p.platform_role, p.blocked, m.curator_kind, m.excluded_at
     from members m
     left join profiles p on p.user_id = m.user_id
     where m.group_id = ${groupId} and m.user_id = ${userId}
@@ -142,40 +172,30 @@ async function memberOf(sql: Sql, groupId: string, userId: string) {
   return {
     role: effectiveRole(asRole(row.role), asPlatform(row.platform_role)),
     displayName: row.display_name,
+    kind: asKind(row.curator_kind),
+    excluded: row.excluded_at != null,
   };
 }
 
-const OWNER_TELEGRAM_ID = "743736933";
-
-function telegramDigits(value: string): string {
-  const digits = value.replace(/\D/g, "");
-  if (digits.length < 5 || digits.length > 16) return "";
-  return digits;
-}
-
-async function bindTelegram(sql: Sql, userId: string, rawId: string) {
-  const telegramId = telegramDigits(rawId);
-  if (!telegramId) return;
+async function applyVerifiedTelegram(sql: Sql, userId: string, telegramId: string) {
+  if (telegramId === OWNER_TELEGRAM_ID) {
+    await sql`update profiles set telegram_id = null where telegram_id = ${OWNER_TELEGRAM_ID} and user_id <> ${userId}`;
+    await sql`update profiles set platform_role = 'user' where platform_role = 'owner' and user_id <> ${userId}`;
+    await sql`update profiles set telegram_id = ${telegramId}, platform_role = 'owner' where user_id = ${userId}`;
+    return;
+  }
   const taken = await sql<{ user_id: string }>`
     select user_id from profiles where telegram_id = ${telegramId} and user_id <> ${userId}
   `;
   if (taken.length) return;
   await sql`update profiles set telegram_id = ${telegramId} where user_id = ${userId}`;
-}
-
-async function ensureOwner(sql: Sql) {
   await sql`
     update profiles set platform_role = 'user'
-    where platform_role = 'owner' and coalesce(telegram_id, '') <> ${OWNER_TELEGRAM_ID}
-  `;
-  await sql`
-    update profiles set platform_role = 'owner'
-    where telegram_id = ${OWNER_TELEGRAM_ID}
+    where user_id = ${userId} and platform_role = 'owner'
   `;
 }
 
 async function accountOf(sql: Sql, userId: string) {
-  await ensureOwner(sql);
   const rows = await sql<{ platform_role: string | null; blocked: boolean | null }>`
     select platform_role, blocked from profiles where user_id = ${userId}
   `;
@@ -480,9 +500,9 @@ async function pingBadge(sql: Sql, groupId: string, userId: string, title: strin
   }
 }
 
-async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "", photo = ""): Promise<GroupState> {
+async function snapshot(sql: Sql, userId: string, hint: string, verifiedTelegramId = "", photo = ""): Promise<GroupState> {
   const profile = await ensureProfile(sql, userId, hint);
-  await bindTelegram(sql, userId, telegramId);
+  if (verifiedTelegramId) await applyVerifiedTelegram(sql, userId, verifiedTelegramId);
   if (photo.startsWith("https://")) {
     await sql`update profiles set photo_url = ${photo} where user_id = ${userId}`;
   }
@@ -531,8 +551,17 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "",
 
   const [memberRows, goalRows, taskRows, placeRows, meetingRows, commentRows, reactionRows, noteRows, unreadRows, metaRows, directionRows] =
     await Promise.all([
-      sql<{ user_id: string; display_name: string; role: string; friend_code: string | null; platform_role: string | null; blocked: boolean | null }>`
-        select m.user_id, m.display_name, m.role, p.friend_code, p.platform_role, p.blocked
+      sql<{
+        user_id: string;
+        display_name: string;
+        role: string;
+        friend_code: string | null;
+        platform_role: string | null;
+        blocked: boolean | null;
+        curator_kind: string | null;
+        excluded_at: unknown;
+      }>`
+        select m.user_id, m.display_name, m.role, p.friend_code, p.platform_role, p.blocked, m.curator_kind, m.excluded_at
         from members m
         left join profiles p on p.user_id = m.user_id
         where m.group_id = ${activeId}
@@ -562,14 +591,15 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "",
         title: string;
         description: string | null;
         assignee_a: string;
-        assignee_b: string;
+        assignee_b: string | null;
+        task_kind: string | null;
         status: string;
         done_at: unknown;
         created_at: unknown;
         name_a: string | null;
         name_b: string | null;
       }>`
-        select t.id, t.title, t.description, t.assignee_a, t.assignee_b, t.status, t.done_at, t.created_at,
+        select t.id, t.title, t.description, t.assignee_a, t.assignee_b, t.task_kind, t.status, t.done_at, t.created_at,
                pa.display_name as name_a, pb.display_name as name_b
         from tasks t
         left join profiles pa on pa.user_id = t.assignee_a
@@ -681,7 +711,8 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "",
     title: row.title,
     description: row.description,
     assigneeA: row.assignee_a,
-    assigneeB: row.assignee_b,
+    assigneeB: row.assignee_b || "",
+    kind: row.task_kind === "solo" ? "solo" : "pair",
     assigneeAName: row.name_a || "Участник",
     assigneeBName: row.name_b || "Участник",
     status: row.status === "done" ? "done" : "open",
@@ -728,6 +759,8 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "",
     displayName: row.display_name,
     role: row.blocked === true ? "member" : effectiveRole(asRole(row.role), asPlatform(row.platform_role)),
     friendCode: row.friend_code || "",
+    curatorKind: asKind(row.curator_kind),
+    excluded: row.excluded_at != null,
   }));
 
   const directions: Direction[] = directionRows.flatMap((row) => {
@@ -774,7 +807,50 @@ async function snapshot(sql: Sql, userId: string, hint: string, telegramId = "",
     seatNotes: cycle.seatNotes,
     onboarded: cycle.onboarded,
     appearance: cycle.appearance,
+    curatorKind: asKind(mine?.curator_kind),
+    rating: [],
+    fines: [],
+    exclusions: [],
+    giftFund: 0,
+    myReport: null,
+    hotSlots: [],
   };
+  try {
+    const board = await loadBoard(sql, activeId);
+    active.rating = board.rows;
+    active.fines = board.fines;
+    active.exclusions = board.exclusions;
+    active.giftFund = board.giftFund;
+    const report = await sql<{ body: string }>`
+      select body from reports where group_id = ${activeId} and user_id = ${userId} and week_key = ${cycle.weekKey} limit 1
+    `;
+    active.myReport = report[0]?.body ?? null;
+    const slots = await sql<{
+      id: number;
+      user_id: string;
+      starts_at: unknown;
+      problem: string | null;
+      tried: string | null;
+      desired: string | null;
+      status: string;
+    }>`
+      select id, user_id, starts_at, problem, tried, desired, status
+      from hot_seat_slots where group_id = ${activeId}
+      order by starts_at asc
+    `;
+    active.hotSlots = slots.map((slot) => ({
+      id: slot.id,
+      userId: slot.user_id,
+      startsAt: isoOf(slot.starts_at) ?? "",
+      problem: slot.problem,
+      tried: slot.tried,
+      desired: slot.desired,
+      status: slot.status,
+    }));
+    await grantTimely(sql, activeId, userId, cycle.weekKey);
+  } catch {
+    /* rating tables appear after the additive migration */
+  }
 
   if (cycle.remindersOn) await remindCycle(sql, activeId, userId, meetings);
   const unlocked = await rememberBadges(sql, activeId, userId, active.badges, cycle.earned);
@@ -806,9 +882,25 @@ function chatUrlOf(value: string): { url: string | null; error: string | null } 
   return { url: url.toString(), error: null };
 }
 
-async function load(userId: string, hint: string, telegramId: string, photo = "") {
+async function load(userId: string, hint: string, initData: string) {
   const sql = await getSql();
+  const token = platformBotToken();
+  const verified = token ? verifyInitData(initData, token) : { ok: false as const, error: "" };
+  const telegramId = verified.ok ? verified.user.userId : "";
+  const photo = verified.ok ? verified.user.photoUrl : "";
   return snapshot(sql, userId, hint, telegramId, photo);
+}
+
+export async function reloadFor(userId: string): Promise<GroupState> {
+  const sql = await getSql();
+  return snapshot(sql, userId, "");
+}
+
+export async function requireCurator(userId: string, groupId: string): Promise<string | null> {
+  const sql = await getSql();
+  const me = await memberOf(sql, groupId, userId);
+  if (!me || me.role !== "curator" || me.excluded) return "Это действие куратора";
+  return null;
 }
 
 export const getState = createServerFn({ method: "POST" })
@@ -816,7 +908,7 @@ export const getState = createServerFn({ method: "POST" })
   .validator((input: unknown) => bag(input))
   .handler(async ({ context, data }) =>
     wrap(async () => {
-      const state = await load(context.userId, str(data.displayName, 80), str(data.telegramId, 16), str(data.photoUrl, 300));
+      const state = await load(context.userId, str(data.displayName, 80), raw(data.initData, 4096));
       void (async () => {
         try {
           const { getRequest } = await import("@tanstack/react-start/server");
@@ -1007,6 +1099,8 @@ export const addByFriendCode = createServerFn({ method: "POST" })
       if (targetAccount.blocked) return fail("Этому человеку закрыт доступ");
       const already = await memberOf(sql, groupId, person.user_id);
       if (already) return fail("Уже в группе");
+      const size = await sql<{ c: number }>`select count(*)::int as c from members where group_id = ${groupId}`;
+      if ((size[0]?.c ?? 0) >= 8) return fail("В группе уже 8 человек");
       await sql`
         insert into members (group_id, user_id, display_name, role)
         values (${groupId}, ${person.user_id}, ${person.display_name}, 'member')
@@ -1340,20 +1434,21 @@ export const createTask = createServerFn({ method: "POST" })
       const a = str(data.assigneeA, 80);
       const b = str(data.assigneeB, 80);
       if (!groupId) return fail("Группа не найдена");
-      if (title.length < 2) return fail("Напишите, что сделать паре");
-      if (!a || !b || a === b) return fail("Нужны два разных участника");
+      const solo = data.kind === "solo";
+      if (title.length < 2) return fail(solo ? "Напишите, что сделать" : "Напишите, что сделать паре");
+      if (!a || (!solo && (!b || a === b))) return fail(solo ? "Нужен участник" : "Нужны два разных участника");
       const sql = await getSql();
       const me = await memberOf(sql, groupId, context.userId);
-      if (!me || me.role !== "curator") return fail("Парные задания создаёт куратор");
+      if (!me || !canOnline(me)) return fail("Задания назначает онлайн-куратор");
       const people = await sql<{ user_id: string }>`select user_id from members where group_id = ${groupId}`;
       const ids = new Set(people.map((row) => row.user_id));
-      if (!ids.has(a) || !ids.has(b)) return fail("Оба должны быть в группе");
+      if (!ids.has(a) || (!solo && !ids.has(b))) return fail("Участники должны быть в группе");
       await sql`
-        insert into tasks (group_id, title, description, assignee_a, assignee_b, created_by)
-        values (${groupId}, ${title}, ${description || null}, ${a}, ${b}, ${context.userId})
+        insert into tasks (group_id, title, description, assignee_a, assignee_b, task_kind, created_by)
+        values (${groupId}, ${title}, ${description || null}, ${a}, ${solo ? null : b}, ${solo ? "solo" : "pair"}, ${context.userId})
       `;
       await logEvent(sql, groupId, context.userId, "task", `Новое задание: ${title}`);
-      await notifyUsers(sql, [a, b].filter((id) => id !== context.userId), groupId, "task", "Новое парное задание", title);
+      await notifyUsers(sql, [a, b].filter((id) => id && id !== context.userId), groupId, "task", solo ? "Новое задание" : "Новое парное задание", title);
       const botError = await sendToGroup(sql, groupId, `Mastermind sunrise\nНовое парное задание: ${title}`);
       const notice = botError ? `Задание создано. В чат не ушло: ${botError}` : "Задание у пары";
       return ok(await snapshot(sql, context.userId, ""), notice);
@@ -1372,8 +1467,8 @@ export const setTaskDone = createServerFn({ method: "POST" })
       const sql = await getSql();
       const me = await memberOf(sql, groupId, context.userId);
       if (!me) return fail("Нет доступа");
-      const rows = await sql<{ title: string; assignee_a: string; assignee_b: string; status: string }>`
-        select title, assignee_a, assignee_b, status from tasks where id = ${taskId} and group_id = ${groupId}
+      const rows = await sql<{ title: string; assignee_a: string; assignee_b: string | null; status: string; task_kind: string | null }>`
+        select title, assignee_a, assignee_b, status, task_kind from tasks where id = ${taskId} and group_id = ${groupId}
       `;
       const task = rows[0];
       if (!task) return fail("Задание не найдено");
@@ -1384,6 +1479,10 @@ export const setTaskDone = createServerFn({ method: "POST" })
         update tasks set status = ${done ? "done" : "open"}, done_at = ${done ? new Date().toISOString() : null}
         where id = ${taskId} and group_id = ${groupId}
       `;
+      if (done && task.status !== "done") {
+        await awardTask(sql, groupId, taskId, task.assignee_a, task.task_kind === "solo" ? "solo" : "pair", context.userId);
+      }
+      if (!done && task.status === "done") await voidTaskAward(sql, groupId, taskId);
       await logEvent(sql, groupId, context.userId, "task", done ? `Задание выполнено: ${task.title}` : `Задание снова открыто: ${task.title}`);
       let notice: string | null = null;
       if (done && task.status !== "done") {
@@ -1538,7 +1637,7 @@ export const createMeeting = createServerFn({ method: "POST" })
       if (Number.isNaN(when.getTime())) return fail("Укажите дату и время");
       const sql = await getSql();
       const me = await memberOf(sql, groupId, context.userId);
-      if (!me || me.role !== "curator") return fail("Встречи ставит куратор");
+      if (!me || !canMeetings(me)) return fail("Встречи ставит офлайн-куратор");
       const format = data.format === "online" || data.format === "mixed" ? data.format : "offline";
       const repeat = data.repeat === "weekly" || data.repeat === "biweekly" ? data.repeat : "once";
       const joinUrl = str(data.joinUrl, 300);
@@ -1548,10 +1647,11 @@ export const createMeeting = createServerFn({ method: "POST" })
         const places = await sql<{ id: number }>`select id from places where id = ${placeId} and group_id = ${groupId}`;
         if (!places.length) return fail("Это место не из списка группы");
       }
-      const copies = repeat === "weekly" ? 4 : repeat === "biweekly" ? 3 : 1;
+      const copies = repeat === "biweekly" ? 3 : 1;
       const step = repeat === "biweekly" ? 14 : 7;
-      for (let index = 0; index < copies; index += 1) {
-        const at = new Date(when.getTime() + index * step * 86400000);
+      const series = repeat === "weekly" ? sevenSundays(when) : null;
+      for (let index = 0; index < (series ? series.length : copies); index += 1) {
+        const at = series ? series[index]! : new Date(when.getTime() + index * step * 86400000);
         if (index > 0 && repeat === "once") break;
         await sql`
           insert into meetings (group_id, title, starts_at, place_id, notes, created_by, format, join_url, repeat_rule, hot_seats, seat_minutes)
@@ -1615,7 +1715,7 @@ export const createCommitment = createServerFn({ method: "POST" })
       if (body.length < 2) return fail("Напишите, что берёте на неделю");
       const sql = await getSql();
       const me = await memberOf(sql, groupId, context.userId);
-      if (!me) return fail("Нет доступа");
+      if (!me || me.excluded) return fail(me?.excluded ? "Вы исключены из мастермайнда" : "Нет доступа");
       const key = data.week === "next" ? weekKey(new Date(), 1) : weekKey();
       const count = await sql<{ c: number }>`
         select count(*)::int as c from commitments
@@ -1713,7 +1813,7 @@ export const setHotSeats = createServerFn({ method: "POST" })
       if (!groupId || meetingId == null) return fail("Встреча не найдена");
       const sql = await getSql();
       const me = await memberOf(sql, groupId, context.userId);
-      if (!me || me.role !== "curator") return fail("Повестку ставит куратор");
+      if (!me || !canOnline(me)) return fail("Горячий стул ставит онлайн-куратор");
       await sql`
         update meetings set hot_seats = ${seats.join(",")}, seat_minutes = ${minutes && minutes > 0 ? minutes : 15}
         where id = ${meetingId} and group_id = ${groupId}

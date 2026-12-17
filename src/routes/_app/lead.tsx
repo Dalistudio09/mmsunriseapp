@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { getMemberLog, testBot } from "@/lib/mm/api";
+import { Moderation } from "@/components/moderation";
 import { formatWhen, memberPace } from "@/lib/mm/format";
 import { useGroup } from "@/components/group-context";
 import { Btn, CopyButton, fieldClass, Field } from "@/components/ui";
@@ -40,8 +41,15 @@ function LeadPage() {
     <div className="space-y-4">
       <div>
         <h1 className="font-display text-3xl text-pine">Кабинет</h1>
-        <p className="mt-1 text-sm text-muted">Доступ, чат и ход каждого участника.</p>
+        <p className="mt-1 text-sm text-muted">
+          {active.curatorKind === "offline"
+            ? "Офлайн-куратор: воскресные встречи."
+            : active.curatorKind === "online"
+              ? "Онлайн-куратор: горячий стул и задания."
+              : "Доступ, чат и ход каждого участника."}
+        </p>
       </div>
+      <Moderation />
 
       <section className="card space-y-3 p-4">
         <h2 className="font-display text-xl text-pine">Приглашение</h2>

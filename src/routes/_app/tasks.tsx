@@ -14,6 +14,7 @@ export function PairTasks({ nested = false }: { nested?: boolean }) {
   const [description, setDescription] = useState("");
   const [a, setA] = useState("");
   const [b, setB] = useState("");
+  const [kind, setKind] = useState<"pair" | "solo">("pair");
   if (!state || !active) return null;
   const pairReady = active.members.length >= 2;
 
@@ -32,7 +33,7 @@ export function PairTasks({ nested = false }: { nested?: boolean }) {
           className="card space-y-3 p-4"
           onSubmit={(event) => {
             event.preventDefault();
-            void createTask({ groupId: active.id, title, description, assigneeA: a, assigneeB: b }).then((res) => {
+            void createTask({ groupId: active.id, title, description, assigneeA: a, assigneeB: b, kind }).then((res) => {
               if (res.ok) {
                 setTitle("");
                 setDescription("");
@@ -40,9 +41,17 @@ export function PairTasks({ nested = false }: { nested?: boolean }) {
             });
           }}
         >
-          <h2 className="font-display text-xl text-pine">Новая пара</h2>
+          <h2 className="font-display text-xl text-pine">Новое задание</h2>
           {pairReady ? (
             <>
+              <div className="flex gap-2">
+                <button type="button" className={`min-h-11 rounded-full px-3 text-sm font-semibold ${kind === "pair" ? "bg-pine text-cream" : "bg-cream text-pine"}`} onClick={() => setKind("pair")}>
+                  Парное
+                </button>
+                <button type="button" className={`min-h-11 rounded-full px-3 text-sm font-semibold ${kind === "solo" ? "bg-pine text-cream" : "bg-cream text-pine"}`} onClick={() => setKind("solo")}>
+                  Одиночное
+                </button>
+              </div>
               <Field label="Что сделать">
                 <input value={title} onChange={(event) => setTitle(event.target.value)} className={fieldClass} maxLength={140} required />
               </Field>
@@ -59,6 +68,7 @@ export function PairTasks({ nested = false }: { nested?: boolean }) {
                   ))}
                 </select>
               </Field>
+              {kind === "pair" ? (
               <Field label="Второй">
                 <select value={b} onChange={(event) => setB(event.target.value)} className={fieldClass} required>
                   <option value="">Выберите</option>
@@ -69,6 +79,7 @@ export function PairTasks({ nested = false }: { nested?: boolean }) {
                   ))}
                 </select>
               </Field>
+              ) : null}
               <Btn type="submit" disabled={pending}>
                 Поручить
               </Btn>
@@ -92,7 +103,7 @@ export function PairTasks({ nested = false }: { nested?: boolean }) {
                 </span>
               </div>
               <p className="mt-1 text-sm text-muted">
-                {task.assigneeAName} и {task.assigneeBName}
+                {task.kind === "solo" ? task.assigneeAName : `${task.assigneeAName} и ${task.assigneeBName}`}
               </p>
               {task.description ? <p className="mt-2 text-sm text-ink">{task.description}</p> : null}
               <div className="mt-3 flex flex-wrap gap-2">

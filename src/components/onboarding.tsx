@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { setCuratorTrack } from "@/lib/mm/moderation";
 import { UserButton } from "@/lib/auth/gates";
 import { CopyButton, Btn, fieldClass, Field } from "./ui";
 import { useGroup } from "./group-context";
@@ -97,7 +98,7 @@ function CuratorStart() {
 }
 
 export function OwnerDesk() {
-  const { state, pending, createGroup, setCuratorAccess, setPersonBlocked, ownerRemoveMember, ownerDeleteGroup } = useGroup();
+  const { state, pending, createGroup, setCuratorAccess, setPersonBlocked, ownerRemoveMember, ownerDeleteGroup, refresh } = useGroup();
   const [name, setName] = useState("");
   const [dropGroup, setDropGroup] = useState<string | null>(null);
   if (!state) return null;
@@ -192,6 +193,19 @@ export function OwnerDesk() {
               )}
               {self || person.platformRole === "owner" ? null : (
                 <div className="flex flex-wrap gap-2">
+                  {person.groups.map((group) => (
+                    <div key={`${person.userId}-${group.id}`} className="flex flex-wrap gap-2">
+                      <Btn tone="ghost" disabled={pending} onClick={() => void setCuratorTrack({ data: { groupId: group.id, userId: person.userId, kind: "offline" } }).then(() => refresh())}>
+                        Офлайн
+                      </Btn>
+                      <Btn tone="ghost" disabled={pending} onClick={() => void setCuratorTrack({ data: { groupId: group.id, userId: person.userId, kind: "online" } }).then(() => refresh())}>
+                        Онлайн
+                      </Btn>
+                      <Btn tone="ghost" disabled={pending} onClick={() => void setCuratorTrack({ data: { groupId: group.id, userId: person.userId, kind: "both" } }).then(() => refresh())}>
+                        Оба
+                      </Btn>
+                    </div>
+                  ))}
                   {person.platformRole === "curator" ? (
                     <Btn tone="ghost" disabled={pending} onClick={() => void setCuratorAccess(person.userId, false)}>
                       Забрать куратора

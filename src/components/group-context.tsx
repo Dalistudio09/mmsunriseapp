@@ -45,7 +45,7 @@ import {
   switchGroup,
   toggleReaction,
 } from "@/lib/mm/api";
-import { telegramPhotoUrl, telegramUserId } from "@/lib/mm/telegram";
+import { readInitData } from "@/lib/mm/telegram";
 import type { ActionResult, DirectionKind, GroupState, ReactionKind } from "@/lib/mm/types";
 
 type Ctx = {
@@ -90,6 +90,7 @@ type Ctx = {
     description: string;
     assigneeA: string;
     assigneeB: string;
+    kind?: "solo" | "pair";
   }) => Promise<ActionResult>;
   setTaskDone: (groupId: string, taskId: number, done: boolean) => Promise<ActionResult>;
   deleteTask: (groupId: string, taskId: number) => Promise<ActionResult>;
@@ -164,7 +165,7 @@ export function GroupProvider({ children }: { children: ReactNode }) {
     if (!user?.id) return;
     let dead = false;
     if (!stateRef.current) setLoading(true);
-    getState({ data: { displayName: hint, telegramId: telegramUserId(), photoUrl: telegramPhotoUrl() } })
+    getState({ data: { displayName: hint, initData: readInitData() } })
       .then((res) => {
         if (dead) return;
         if (res.ok) {
@@ -184,11 +185,11 @@ export function GroupProvider({ children }: { children: ReactNode }) {
   }, [user?.id, hint, gen]);
 
   useEffect(() => {
-    if (!user?.id || telegramUserId()) return;
+    if (!user?.id || readInitData()) return;
     let n = 0;
     const timer = window.setInterval(() => {
       n += 1;
-      if (telegramUserId()) {
+      if (readInitData()) {
         window.clearInterval(timer);
         setGen((value) => value + 1);
       } else if (n > 20) {

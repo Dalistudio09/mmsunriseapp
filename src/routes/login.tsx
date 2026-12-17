@@ -62,12 +62,12 @@ function LoginPage() {
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-xl flex-col gap-5 bg-cream px-4 py-8 text-ink">
-      <Tree progress={12} className="overflow-hidden rounded-3xl" />
+      <Tree progress={0} className="overflow-hidden rounded-3xl" />
       <div>
         <p className="text-xs font-semibold tracking-widest text-gold-deep uppercase">Mastermind</p>
         <h1 className="font-display text-4xl text-pine">sunrise</h1>
         <p className="mt-2 text-sm text-muted">
-          Закрытый круг. Админа отдельно нет: откройте бота своим Telegram и создайте вход — роль привяжется сама.
+          Закрытый круг. Создайте вход. Куратор добавит вас в группу по вашему ID.
         </p>
       </div>
       <form className="card space-y-3 p-4" onSubmit={(event) => void submit(event)}>

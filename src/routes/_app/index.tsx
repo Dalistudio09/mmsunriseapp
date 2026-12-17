@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { saveHotSeatBrief, submitReport } from "@/lib/mm/moderation";
 import { Tree } from "@/components/tree";
 import { Btn, fieldClass, Field } from "@/components/ui";
 import { useGroup } from "@/components/group-context";
@@ -11,18 +12,22 @@ import type { Commitment } from "@/lib/mm/types";
 export const Route = createFileRoute("/_app/")({ component: HomePage });
 
 function HomePage() {
-  const { state, pending, switchGroup, createCommitment, setCommitment } = useGroup();
+  const { state, pending, switchGroup, createCommitment, setCommitment, refresh } = useGroup();
   const openMeeting = useOpenMeeting();
   const active = state?.active;
   const [body, setBody] = useState("");
   const [goalId, setGoalId] = useState("");
   const [whyFor, setWhyFor] = useState<number | null>(null);
   const [why, setWhy] = useState("");
+  const [report, setReport] = useState("");
+  const [problem, setProblem] = useState("");
+  const [tried, setTried] = useState("");
+  const [desired, setDesired] = useState("");
   if (!state || !active) return null;
 
   const meeting = nextMeeting(active.meetings);
   const soon = meeting ? hoursUntil(meeting.startsAt) : null;
-  const canJoin = Boolean(meeting?.joinUrl) && soon != null && soon <= 0.2 && soon > -3;
+  const canJoin = Boolean(meeting?.joinUrl) && soon != null && soon <= 10 / 60 && soon > -3;
   const week = active.commitments.filter((item) => item.weekKey === active.weekKey && item.userId === state.me.userId);
   const mineGoals = active.goals.filter((goal) => goal.ownerId === state.me.userId);
   const hasGoal = mineGoals.length > 0;
@@ -79,8 +84,9 @@ function HomePage() {
       </article>
 
       <section id="week" className="card space-y-3 p-4">
-        <h2 className="font-display text-2xl text-pine">Мои обязательства на неделю</h2>
-        {week.length === 0 ? <p className="text-sm text-muted">Пока пусто. Возьмите от одного до трёх.</p> : null}
+        <h2 className="font-display text-2xl text-pine">План на неделю</h2>
+        <p className="text-sm text-muted">До понедельника 20:00 по времени Караганды.</p>
+        {week.length === 0 ? <p className="text-sm text-muted">План пока пуст.</p> : null}
         <ul className="space-y-3">
           {week.map((item) => (
             <li key={item.id} className="rounded-2xl bg-cream p-3">
@@ -145,14 +151,65 @@ function HomePage() {
               </Field>
             ) : null}
             <Btn type="submit" disabled={pending}>
-              Беру на неделю
+              В план
             </Btn>
           </form>
         ) : null}
       </section>
 
+      <form
+        className="card space-y-3 p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submitReport({ data: { groupId: active.id, body: report || active.myReport || "" } }).then(() => {
+            setReport("");
+            refresh();
+          });
+        }}
+      >
+        <h2 className="font-display text-2xl text-pine">Отчёт</h2>
+        <p className="text-sm text-muted">Каждую субботу, по времени Караганды.</p>
+        <textarea value={report || active.myReport || ""} onChange={(event) => setReport(event.target.value)} className={fieldClass} rows={4} maxLength={800} />
+        <Btn type="submit" disabled={pending}>
+          Сдать отчёт
+        </Btn>
+      </form>
+
+      {active.hotSlots.filter((slot) => slot.userId === state.me.userId && slot.status === "scheduled").map((slot) => (
+        <form
+          key={slot.id}
+          className="card space-y-3 p-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveHotSeatBrief({
+              data: { groupId: active.id, slotId: slot.id, problem, tried, desired },
+            }).then(() => refresh());
+          }}
+        >
+          <h2 className="font-display text-2xl text-pine">Горячий стул</h2>
+          <p className="text-sm text-muted">{formatWhen(slot.startsAt)}</p>
+          <Field label="В чём проблема">
+            <textarea value={problem || slot.problem || ""} onChange={(event) => setProblem(event.target.value)} className={fieldClass} rows={3} maxLength={400} />
+          </Field>
+          <Field label="Что уже пробовал">
+            <textarea value={tried || slot.tried || ""} onChange={(event) => setTried(event.target.value)} className={fieldClass} rows={2} maxLength={400} />
+          </Field>
+          <Field label="Какой результат хотите получить">
+            <textarea value={desired || slot.desired || ""} onChange={(event) => setDesired(event.target.value)} className={fieldClass} rows={2} maxLength={400} />
+          </Field>
+          <Btn type="submit" disabled={pending}>
+            Сохранить
+          </Btn>
+        </form>
+      ))}
+
       <section className="card space-y-3 p-4">
-        <h2 className="font-display text-2xl text-pine">Кто уже отчитался</h2>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="font-display text-2xl text-pine">Кто уже отчитался</h2>
+          <Link to="/rating" className="text-sm font-semibold text-gold-deep">
+            Рейтинг
+          </Link>
+        </div>
         <ul className="flex gap-3 overflow-x-auto pb-1">
           {active.members.map((member) => {
             const person = active.people.find((item) => item.userId === member.userId);
